@@ -1,0 +1,14 @@
+# Python tools the Tests workflow needs. Edit this file, then regenerate requirements.txt with:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements.txt requirements.in
+# yt-dlp[default] includes mutagen (cover art), like the Windows yt-dlp.exe HookNexa installs.
+yt-dlp[default]
+playwright
+pillow
+python-docx
+# tests/join_test.py: measures sound and pictures, makes PDFs and reads the merged ones back
+numpy
+pikepdf
+reportlab
+# tests/hostile_site_test.py and tests/engine_options_test.py: the releases HookNexa pins for Windows
+gallery-dl==1.32.22
+deno==2.9.10

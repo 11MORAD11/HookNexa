@@ -1,0 +1,81 @@
+name: Bug report · بلاغ عن مشكلة
+description: Something doesn't download or doesn't work as expected · شيء لا يُنزَّل أو لا يعمل كما ينبغي
+title: "Problem: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make HookNexa better! You may write in English or Arabic.
+        Tip: in HookNexa, after a failed download press **Report a problem**: it fills in most of this for you.
+        Please **don't paste private links or anything with your username, cookies or tokens**.
+
+        شكرًا لمساعدتك في تحسين HookNexa! اكتب بالعربية أو بالإنجليزية.
+        نصيحة: بعد تعثّر التنزيل اضغط **بلّغ عن مشكلة** في HookNexa، فيُملأ معظم هذا النموذج تلقائيًا.
+        **لا تلصق روابط خاصة، ولا ما يتضمّن اسم المستخدم أو ملفات تعريف الارتباط أو الرموز السرية.**
+  - type: input
+    id: site
+    attributes:
+      label: Site · الموقع
+      description: Which website? (e.g. instagram.com, x.com, youtube.com). For Convert, Compress or Merge, write "none". · أي موقع؟ وفي التحويل أو الضغط أو الدمج اكتب «لا يوجد».
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What were you doing? · ماذا كنت تفعل؟
+      options:
+        - Downloading a video · تنزيل فيديو
+        - Downloading audio · تنزيل صوت
+        - Downloading a photo · تنزيل صورة
+        - Downloading a story · تنزيل قصة
+        - Downloading a post with several photos/videos · تنزيل منشور فيه عدة صور أو مقاطع
+        - Downloading a whole playlist · تنزيل قائمة تشغيل كاملة
+        - Downloading a file (installer, archive, PDF…) · تنزيل ملف (برنامج تثبيت، ملف مضغوط، PDF…)
+        - Converting my own file · تحويل ملف من جهازي
+        - Compressing my own file · ضغط ملف من جهازي
+        - Merging my own files · دمج ملفات من جهازي
+        - Installing or setting up · التثبيت أو الإعداد
+        - Other · غير ذلك
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you start it? · كيف بدأته؟
+      options:
+        - Right-click in the browser → HookNexa · النقر بالزر الأيمن في المتصفح ثم HookNexa
+        - The HookNexa toolbar button / Pick from the page · زر HookNexa في شريط الأدوات أو اختيار من الصفحة
+        - A browser download sent to HookNexa · تنزيل من المتصفح حُوِّل إلى HookNexa
+        - Pasted the link in HookNexa · لصق الرابط في HookNexa
+        - The Convert, Compress or Merge page · صفحة «تحويل» أو «ضغط» أو «دمج»
+        - Right-click a file in File Explorer → HookNexa · النقر بالزر الأيمن على ملف في مستكشف الملفات ثم HookNexa
+        - Other · غير ذلك
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened? · ماذا حدث؟
+      description: What you expected, and what you got instead. Screenshots help. · ما الذي توقّعته، وما الذي حدث بدلًا منه. لقطات الشاشة مفيدة.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HookNexa version · إصدار HookNexa
+      description: The last line of Settings ⚙ (e.g. HookNexa 1.0.0) · السطر الأخير في الإعدادات ⚙
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version · إصدار ويندوز
+      placeholder: Windows 11 24H2
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser (if it started in the browser) · المتصفح (إن بدأ من المتصفح)
+      options: [Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium, Firefox, Other · غير ذلك]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log · السجل
+      description: Press "Details" in HookNexa and paste the last lines here. · اضغط «التفاصيل» في HookNexa، والصق آخر الأسطر هنا.
+      render: text

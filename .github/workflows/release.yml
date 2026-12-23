@@ -1,0 +1,389 @@
+name: Release
+
+# Push a version tag (git tag v1.0.0 && git push origin v1.0.0; exactly vMAJOR.MINOR.PATCH). Six jobs, each with only what it needs:
+#   build         read-only: builds HookNexa-Setup.exe and the extension packages; no secrets, no write token
+#   lint-firefox  read-only, no secrets, no environment: addons-linter checks the Firefox package (0 errors) of every
+#                 release, signed or not (the zip is published either way). The linter and its hundreds of dependencies
+#                 run only here, on a runner that never sees the AMO keys. A failed lint stops the release (attest needs it).
+#   sign-firefox  in the protected "release" environment (a maintainer approves it); the only place the AMO keys exist.
+#                 Runs only after lint-firefox passed, and only when the repository variable SIGN_FIREFOX is 'true'.
+#                 Once it is, every release must be signed: a failed signing stops the release (attest needs it), so
+#                 Firefox users are never left behind.
+#   attest        SHA256SUMS.txt and build provenance for every file; the OIDC token exists only here
+#   publish       contents: write, in the protected "release" environment (a maintainer approves it, also when SIGN_FIREFOX
+#                 is off); creates the release with every file in one step
+#   firefox-updates  contents: write; after a signed release, points the firefox-updates pre-release's updates.json at the
+#                 highest signed release (never lower). publish and firefox-updates are the only jobs with contents: write.
+# Keep GitHub's immutable releases off for this repository: they would freeze firefox-updates/updates.json.
+# Files move between jobs as artifacts, and each job checks their SHA-256 before using them.
+# The release is a normal (latest) release, not a pre-release: releases/latest and the in-app update check ignore pre-releases.
+# Every action is pinned to a full commit SHA (Dependabot updates them); npm tools come from .github/ci/package-lock.json.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      channel: ${{ steps.ver.outputs.channel }}   # Program.Channel: the release title's label
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: The tag, the app and the extension name the same version
+        id: ver
+        shell: pwsh
+        run: |
+          $ver = $env:TAG -replace '^v', ''
+          $src = Get-Content src/HookNexa.cs -Raw
+          $app = [regex]::Match($src, 'const string Version = "([^"]+)"').Groups[1].Value
+          # the release title's label ("Beta", or nothing) is Program.Channel: one line in the source to change
+          $ch = [regex]::Match($src, 'const string Channel = "([A-Za-z]*)";')
+          if (-not $ch.Success) { throw "Program.Channel not found (letters only, or empty)" }
+          "channel=$($ch.Groups[1].Value)" >> $env:GITHUB_OUTPUT
+          $ext = (Get-Content extension/manifest.json -Raw | ConvertFrom-Json).version
+          Write-Host "tag $ver, app $app, extension $ext"
+          if ($app -ne $ver -or $ext -ne $ver) { throw "Version mismatch: tag $ver, app $app, extension $ext" }
+          # exactly three numbers: what the stores, Firefox's updates.json comparison and the in-app update check expect
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag $env:TAG is not vMAJOR.MINOR.PATCH" }
+
+      # The engines go out of date with the sites they read: a release never ships yt-dlp or gallery-dl that newer versions have
+      # overtaken for weeks. Every pin behind the newest is a warning here; one behind for longer than scripts/pin-engines.py allows
+      # (UPSTREAM: 3 weeks for yt-dlp, 5 for gallery-dl, more for the others) stops the release. To release all the same, for an
+      # urgent fix, set the repository variable ALLOW_OLD_PINS to 'true' and remove it afterwards.
+      - name: The pinned engines are not old
+        shell: bash
+        env:
+          ALLOW_OLD_PINS: ${{ vars.ALLOW_OLD_PINS }}
+        run: |
+          python scripts/pin-engines.py --age || { [ "$ALLOW_OLD_PINS" = "true" ] && echo "::warning::released with old engine pins (ALLOW_OLD_PINS)"; }
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $ver = [regex]::Escape(($env:TAG -replace '^v', ''))
+          $m = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?ms)^## \[$ver\][^\r\n]*\r?\n(.*?)(?=^## \[|^\[[^\]]+\]: |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md has no section '## [$ver]'" }
+          $day = [regex]::Match((Get-Content CHANGELOG.md -Raw), "(?m)^## \[$ver\] - (\d{4}-\d\d-\d\d)").Groups[1].Value
+          if (-not $day -or [math]::Abs(((Get-Date).ToUniversalTime().Date - [datetime]$day).TotalDays) -gt 1) { Write-Host "::warning::CHANGELOG.md dates $ver '$day', not today" }
+          New-Item -ItemType Directory -Force out | Out-Null
+          $notes = $m.Groups[1].Value.Trim() + "`n`n**Check your download:** [SHA256SUMS.txt and build provenance](https://github.com/$env:GITHUB_REPOSITORY/blob/main/SECURITY.md#check-your-download)`n"
+          [IO.File]::WriteAllText("$PWD/out/notes.md", $notes)
+
+      - name: Build HookNexa-Setup.exe
+        shell: pwsh
+        run: ./scripts/build.ps1 -Out out/HookNexa-Setup.exe
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'   # scripts/pack-extension.mjs writes each browser's manifest
+
+      - name: Make the browser-extension packages
+        shell: pwsh
+        run: |
+          ./scripts/pack-extension.ps1
+          Copy-Item dist/hooknexa-extension-chromium.zip, dist/hooknexa-extension-firefox.zip out/
+
+      - name: Hashes for the hand-off to the next jobs
+        shell: pwsh
+        run: |
+          $lines = foreach ($f in Get-ChildItem out -File | Sort-Object Name) { (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $f.Name }
+          [IO.File]::WriteAllLines("$PWD/build.sha256", $lines)
+          Get-Content build.sha256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build
+          path: |
+            out/
+            build.sha256
+          if-no-files-found: error
+          retention-days: 5
+
+  # The linter runs here, not in sign-firefox: a compromised linter dependency could otherwise read or replace what the
+  # signing step runs with the AMO keys. No secrets, no environment, read-only token.
+  lint-firefox:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: build
+
+      - name: Check the build's files
+        run: cd out && sed 's/\r$//' ../build.sha256 | sha256sum -c -
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Tools at the locked versions (no install scripts)
+        run: npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund
+
+      - name: Lint the Firefox package (0 errors required)
+        run: |
+          unzip -q out/hooknexa-extension-firefox.zip -d fx
+          .github/ci/node_modules/.bin/addons-linter --self-hosted fx
+
+  sign-firefox:
+    needs: [build, lint-firefox]
+    if: ${{ vars.SIGN_FIREFOX == 'true' && needs.lint-firefox.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release        # protected: required reviewer; AMO_JWT_ISSUER / AMO_JWT_SECRET are secrets of this environment only
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/ci
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: build
+
+      - name: Check the build's files
+        run: cd out && sed 's/\r$//' ../build.sha256 | sha256sum -c -
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Tools at the locked versions (no install scripts; addons-linter is installed with web-ext but never run here)
+        run: npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund
+
+      - name: The Firefox package (linted by lint-firefox, from the same checked build)
+        run: unzip -q out/hooknexa-extension-firefox.zip -d fx
+
+      - name: Sign with Mozilla (self-distributed, unlisted)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          .github/ci/node_modules/.bin/web-ext sign --channel unlisted --source-dir fx --artifacts-dir fx-signed \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+
+      - name: The signed file (updates.json is written by the firefox-updates job, from the published releases)
+        run: |
+          mkdir -p signed
+          xpi=$(find fx-signed -name '*.xpi' | head -n1)
+          cp "$xpi" signed/hooknexa-firefox.xpi
+          (cd signed && sha256sum hooknexa-firefox.xpi) > firefox.sha256
+          cat firefox.sha256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: firefox
+          path: |
+            signed/
+            firefox.sha256
+          if-no-files-found: error
+          retention-days: 5
+
+  attest:
+    needs: [build, lint-firefox, sign-firefox]
+    # The lint must have succeeded in both states (the Firefox zip is published either way). With SIGN_FIREFOX on, signing
+    # must have succeeded too (a failed lint skips sign-firefox, and that skip must not count as "signing off"); with it
+    # off, signing is skipped.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.lint-firefox.result == 'success' && ((vars.SIGN_FIREFOX == 'true' && needs.sign-firefox.result == 'success') || (vars.SIGN_FIREFOX != 'true' && needs.sign-firefox.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write      # build provenance: a signed record of where the files were built
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: build
+
+      - name: Check the build's files
+        run: cd out && sed 's/\r$//' ../build.sha256 | sha256sum -c -
+
+      - name: The signed Firefox file, when it was made
+        if: ${{ needs.sign-firefox.result == 'success' }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: firefox
+
+      - name: Check the Firefox files and add them
+        if: ${{ needs.sign-firefox.result == 'success' }}
+        run: |
+          (cd signed && sha256sum -c ../firefox.sha256)
+          cp signed/* out/
+
+      - name: SHA256SUMS.txt for every release file
+        run: |
+          mkdir -p release
+          mv out/notes.md notes.md
+          cp out/* release/
+          (cd release && sha256sum -- * > ../SHA256SUMS.txt)
+          cp SHA256SUMS.txt release/
+          cat SHA256SUMS.txt
+
+      - name: Build provenance (proof that GitHub built these files from this repository)
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-checksums: SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release
+          path: |
+            release/
+            notes.md
+          if-no-files-found: error
+          retention-days: 5
+
+  publish:
+    needs: [build, attest]
+    if: ${{ !cancelled() && needs.attest.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release        # protected: a maintainer approves every release, with or without Firefox signing (no secret is read here)
+    permissions:
+      contents: write      # creates the release (firefox-updates is the only other job with contents: write)
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release
+
+      - name: Check every file against SHA256SUMS.txt
+        run: cd release && sha256sum -c SHA256SUMS.txt
+
+      - name: Create the release with all files at once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Shown in the title while HookNexa is in beta, e.g. "HookNexa 1.0.0 (Beta)": Program.Channel in src/HookNexa.cs
+          # (empty once it is no longer beta), read by the build job.
+          TITLE_LABEL: ${{ needs.build.outputs.channel }}
+        run: |
+          ver="${TAG#v}"
+          title="HookNexa $ver"
+          if [ -n "$TITLE_LABEL" ]; then title="$title ($TITLE_LABEL)"; fi
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$title" --notes-file notes.md --latest
+
+  # The Firefox add-on's update file (the manifest's update_url points here, never at releases/latest). Its own job so it
+  # can be re-run alone if it fails after the release exists. It doesn't publish "this run's" version: it points
+  # updates.json at the highest published, signed release (vX.Y.Z with hooknexa-firefox.xpi), and only ever moves forward.
+  # One concurrency group for every tag, never cancelled: runs of different tags (or a re-run of an old one) take turns,
+  # so none can list the releases before a newer one is published and upload after it. A queued run that replaces a
+  # pending one still finds the newest release, because this job runs only after its own release is published.
+  # It fails closed: when the current file can't be read, nothing is written. Firefox never installs a lower version,
+  # so a broken add-on is fixed by releasing a higher one.
+  firefox-updates:
+    needs: [sign-firefox, publish]
+    if: ${{ !cancelled() && needs.sign-firefox.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: firefox-updates
+      cancel-in-progress: false
+    permissions:
+      contents: write      # only to create the firefox-updates pre-release and replace its updates.json
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: updates.json for the highest signed release, published only when it is higher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          # numeric comparison of any number of parts: exit 0 when $1 > $2
+          higher() { node -e '
+            const n = (v) => String(v).split(".").map((x) => parseInt(x, 10) || 0);
+            const [a, b] = [n(process.argv[1]), n(process.argv[2])];
+            for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] || 0) !== (b[i] || 0)) process.exit((a[i] || 0) > (b[i] || 0) ? 0 : 1);
+            process.exit(1);' "$1" "$2"; }
+          # the highest published (not draft, not pre-release) vX.Y.Z release that carries the signed add-on
+          best=""
+          tags=$(gh release list --repo "$repo" --limit 200 --exclude-drafts --exclude-pre-releases --json tagName > releases.json && node -e '
+            const n = (t) => t.slice(1).split(".").map(Number);
+            const list = JSON.parse(require("fs").readFileSync("releases.json", "utf8")).map((r) => r.tagName).filter((t) => /^v\d+\.\d+\.\d+$/.test(t));
+            list.sort((x, y) => { const a = n(x), b = n(y); for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return b[i] - a[i]; return 0; });
+            console.log(list.join("\n"));')
+          for tag in $tags; do
+            assets=$(gh release view "$tag" --repo "$repo" --json assets -q '.assets[].name')
+            if grep -qx 'hooknexa-firefox.xpi' <<< "$assets"; then best="$tag"; break; fi
+          done
+          [ -n "$best" ] || { echo "No published release carries hooknexa-firefox.xpi"; exit 1; }
+          ver="${best#v}"
+          mkdir -p best current
+          gh release download "$best" --repo "$repo" -p hooknexa-firefox.xpi -D best
+          gh release download "$best" --repo "$repo" -p SHA256SUMS.txt -D best
+          (cd best && grep ' hooknexa-firefox.xpi$' SHA256SUMS.txt | sha256sum -c -)
+          hash=$(sha256sum best/hooknexa-firefox.xpi | cut -d' ' -f1)
+          # One message for every way this can fail (no manifest, not JSON, no strict_min_version); no Node stack trace.
+          min=$(unzip -p best/hooknexa-firefox.xpi manifest.json 2>/dev/null | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{let g;try{g=((JSON.parse(s)||{}).browser_specific_settings||{}).gecko||{}}catch(e){process.exit(1)}if(typeof g.strict_min_version!=="string"||!g.strict_min_version)process.exit(1);console.log(g.strict_min_version)})' 2>/dev/null) \
+            || { echo "hooknexa-firefox.xpi in $best: its manifest can't be read or has no strict_min_version. Nothing is written (the add-on would be offered to every Firefox)."; exit 1; }
+          # shellcheck disable=SC2016  # the template literal is JavaScript, not shell
+          node -e '
+            const [ver, repo, tag, hash, min] = process.argv.slice(1);
+            const u = { addons: { "hooknexa@11morad11.github.io": { updates: [ { version: ver,
+              update_link: `https://github.com/${repo}/releases/download/${tag}/hooknexa-firefox.xpi`, update_hash: `sha256:${hash}`,
+              applications: { gecko: { strict_min_version: min } } } ] } } };
+            require("fs").writeFileSync("updates.json", JSON.stringify(u, null, 2) + "\n");
+          ' "$ver" "$repo" "$best" "$hash" "$min"
+          # the current file: absent (new release, or no updates.json yet) = start from 0; there but unreadable = stop
+          if gh api "repos/$repo/releases/tags/firefox-updates" > fu.json 2> fu.err; then
+            if node -e 'process.exit(JSON.parse(require("fs").readFileSync("fu.json","utf8")).assets.some((a) => a.name === "updates.json") ? 0 : 1)'; then
+              gh release download firefox-updates --repo "$repo" -p updates.json -D current   # fails the job when it can't be read
+              cur=$(node -e '
+                try {
+                  const u = JSON.parse(require("fs").readFileSync("current/updates.json", "utf8")).addons["hooknexa@11morad11.github.io"].updates;
+                  // the highest version of all entries (the job writes one; a hand-edited file may hold several)
+                  const n = (v) => String(v).split(".").map((x) => parseInt(x, 10) || 0);
+                  const gt = (a, b) => { const x = n(a), y = n(b); for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+                  let v = null;
+                  for (const e of u) { if (!/^\d+(\.\d+)*$/.test(e.version)) throw new Error("an entry without a plain version"); if (v === null || gt(e.version, v)) v = e.version; }
+                  if (v === null) throw new Error("no version");
+                  console.log(v);
+                } catch (e) {
+                  console.error("updates.json on the firefox-updates release cannot be read (" + e.message + "). Nothing is written.");
+                  console.error("Fix: delete that asset (gh release delete-asset firefox-updates updates.json), then re-run this job;");
+                  console.error("it writes a new one for the highest signed release.");
+                  process.exit(1);
+                }')
+            else
+              cur="0"
+            fi
+          elif grep -q 'HTTP 404' fu.err; then
+            gh release create firefox-updates --repo "$repo" --prerelease --latest=false --target main \
+              --title "Firefox add-on updates" --notes "updates.json for HookNexa's self-distributed Firefox add-on. Firefox reads it; this is not a HookNexa release."
+            cur="0"
+          else
+            cat fu.err; echo "Can't read the firefox-updates release: nothing is written"; exit 1
+          fi
+          if higher "$ver" "$cur"; then
+            gh release upload firefox-updates updates.json --repo "$repo" --clobber
+            echo "updates.json: $cur -> $ver ($best)"
+          else
+            echo "updates.json stays at $cur (the highest signed release is $ver)"
+          fi

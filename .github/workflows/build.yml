@@ -1,0 +1,166 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Build HookNexa-Setup.exe (C# compiler that ships with Windows)
+        shell: pwsh
+        run: ./scripts/build.ps1 -Out HookNexa-Setup.exe
+
+      - name: Offline self-test (HookNexa.exe --test)
+        shell: pwsh
+        run: |
+          # GUI exe: start it, wait, read what it printed; the exit code is the number of failed checks
+          $p = Start-Process ./HookNexa-Setup.exe -ArgumentList '--test' -Wait -PassThru -NoNewWindow -RedirectStandardOutput test.txt
+          Get-Content test.txt
+          if ($p.ExitCode -ne 0) { throw "self-test: $($p.ExitCode) check(s) failed" }
+
+      - name: Window check on Windows (HookNexa.exe --uitest)
+        shell: pwsh
+        run: |
+          # opens and closes Settings, Details and the three pages; the window must always come back to the same size
+          $p = Start-Process ./HookNexa-Setup.exe -ArgumentList '--portable', '--uitest' -Wait -PassThru -NoNewWindow -RedirectStandardOutput ui.txt
+          Get-Content ui.txt
+          if ($p.ExitCode -ne 0) { throw "window check: $($p.ExitCode) check(s) failed" }
+
+      - name: Window check with Stay in the system tray on (HookNexa.exe --uitest --stay-on)
+        shell: pwsh
+        run: |
+          # the same checks with the tray switch on from the start (Settings height, the Start with Windows row).
+          # A test run has settings of its own (TestRun), so the switch is an option, not a settings.ini written here
+          $p = Start-Process ./HookNexa-Setup.exe -ArgumentList '--portable', '--uitest', '--stay-on' -Wait -PassThru -NoNewWindow -RedirectStandardOutput ui-keep.txt
+          Get-Content ui-keep.txt
+          if ($p.ExitCode -ne 0) { throw "window check with Stay on: $($p.ExitCode) check(s) failed" }
+
+      - name: End-to-end on Windows (hidden mode, file free at once, no leftovers)
+        shell: pwsh
+        run: |
+          # a local test site with one photo; HookNexa downloads it the way the browser extension does (--background)
+          New-Item -ItemType Directory -Force e2e/site, e2e/out | Out-Null
+          $bytes = New-Object byte[] (3MB); (New-Object Random 1).NextBytes($bytes)
+          [IO.File]::WriteAllBytes("$PWD/e2e/site/photo.jpg", $bytes)
+          $srv = Start-Process python -ArgumentList '-m', 'http.server', '8799', '--bind', '127.0.0.1', '--directory', 'e2e/site' -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          $hooknexa = Start-Process ./HookNexa-Setup.exe -ArgumentList '--portable', '--background', '--dir', "$PWD\e2e\out", '--start', 'image', 'http://127.0.0.1:8799/photo.jpg' -PassThru
+          $prog = Join-Path $env:APPDATA 'HookNexa\progress.json'
+          $done = $false
+          for ($i = 0; $i -lt 120; $i++) {
+            Start-Sleep -Milliseconds 250
+            if ((Test-Path $prog) -and ((Get-Content $prog -Raw -ErrorAction SilentlyContinue) -match '"state":"done"')) { $done = $true; break }
+          }
+          Get-Content $prog -ErrorAction SilentlyContinue
+          if (-not $done) { throw 'the download did not finish' }
+          $f = Get-ChildItem e2e/out -File | Select-Object -First 1
+          if (-not $f -or $f.Length -ne 3MB) { throw 'the file was not saved whole' }
+          if ($hooknexa.HasExited) { throw 'HookNexa closed too early (it waits about 30 s for Open / Show in folder)' }
+          Remove-Item $f.FullName -ErrorAction Stop   # must work right away: HookNexa holds nothing once it says done
+          Start-Sleep 2
+          if (Test-Path e2e/out/.hooknexa-temp) { throw 'the job folder was left behind' }
+          Stop-Process -Id $hooknexa.Id -ErrorAction SilentlyContinue
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          Write-Host 'Windows end-to-end: OK'
+
+      - name: Tray on Windows (sign-in start with Stay on, second start, Setup's quit while a file downloads, no Run value without Stay)
+        shell: pwsh
+        run: |
+          # an installed-like copy in its own folder; HookNexa-Setup.exe stays elsewhere (another exe path, as for a real update)
+          $inst = Join-Path $env:RUNNER_TEMP 'hn-tray'
+          $out = Join-Path $env:RUNNER_TEMP 'hn-tray-out'
+          New-Item -ItemType Directory -Force $inst, $out, e2e/big | Out-Null
+          $exe = Join-Path $inst 'HookNexa.exe'
+          Copy-Item ./HookNexa-Setup.exe $exe
+          $data = Join-Path $env:APPDATA 'HookNexa'
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $ini = Join-Path $data 'settings.ini'
+          $had = Test-Path $ini; if ($had) { Copy-Item $ini "$ini.ci" -Force }
+          $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          # 1. Stay on: a --tray start stays as the icon, a second --tray start hands over and leaves
+          Set-Content $ini "keep=1`nfiles_limit=64`ndir=$out"
+          $first = Start-Process $exe -ArgumentList '--portable', '--tray' -PassThru
+          $null = $first.Handle   # keep the handle, so ExitCode can be read after it ends
+          Start-Sleep 5
+          if ($first.HasExited) { throw 'a --tray start with Stay on left at once (it must stay as the icon)' }
+          Start-Process $exe -ArgumentList '--portable', '--tray' -Wait | Out-Null
+          $n = @(Get-Process HookNexa -ErrorAction SilentlyContinue).Count
+          if ($n -ne 1) { throw "a second --tray start must hand over and leave: $n copies running" }
+          # 2. a file download running (64 KB/s), then Setup's own quit path (KillOthers): it closes by itself, the file waits
+          $bytes = New-Object byte[] (20MB); (New-Object Random 2).NextBytes($bytes)
+          [IO.File]::WriteAllBytes("$PWD/e2e/big/big.bin", $bytes)
+          $srv = Start-Process python -ArgumentList '-m', 'http.server', '8798', '--bind', '127.0.0.1', '--directory', 'e2e/big' -PassThru -WindowStyle Hidden
+          Start-Sleep 3
+          Start-Process $exe -ArgumentList '--portable', '--start', 'file', 'http://127.0.0.1:8798/big.bin' -Wait | Out-Null
+          Start-Sleep 5
+          $list = Get-Content (Join-Path $data 'files.json') -Raw -ErrorAction SilentlyContinue
+          if ($list -notmatch 'big\.bin') { throw "the file download did not start: $list" }
+          $q = Start-Process ./HookNexa-Setup.exe -ArgumentList '--quit-running' -PassThru -Wait
+          if ($q.ExitCode -ne 0) { throw 'the running copy did not leave by itself when Setup asked' }
+          if (-not $first.WaitForExit(5000)) { throw 'HookNexa is still running' }
+          if ($first.ExitCode -ne 0) { throw "HookNexa was stopped, not closed (exit code $($first.ExitCode))" }
+          $list = Get-Content (Join-Path $data 'files.json') -Raw
+          if ($list -notmatch '"resume":true') { throw "the unfinished file is not kept for the next start: $list" }
+          if (-not (Get-Content (Join-Path $data 'hooknexa.log') -Tail 50 | Select-String -Quiet 'Asked to quit by')) { throw 'the log does not say who asked HookNexa to quit' }
+          Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          # 3. Stay off: a Run value left behind is removed, and a --tray start leaves at once
+          Set-Content $ini 'keep=0'
+          New-ItemProperty -Path $runKey -Name HookNexa -Value "`"$exe`" --tray" -PropertyType String -Force | Out-Null
+          $p = Start-Process $exe -ArgumentList '--portable', '--tray' -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(5000)) { Stop-Process -Id $p.Id; throw 'a --tray start with Stay off must leave at once' }
+          $run = Get-ItemProperty $runKey -ErrorAction SilentlyContinue
+          if ($run -and $run.HookNexa) { Remove-ItemProperty $runKey -Name HookNexa; throw 'the Run value without Stay was not removed' }
+          if ($had) { Move-Item "$ini.ci" $ini -Force } else { Remove-Item $ini -ErrorAction SilentlyContinue }
+          Write-Host 'Windows tray: OK'
+
+      - name: Check the PowerShell scripts parse
+        shell: pwsh
+        run: |
+          foreach ($f in 'scripts\build.ps1', 'scripts\pack-extension.ps1') {
+            $err = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$err)
+            if ($err) { $err | ForEach-Object { Write-Error "$f : $_" }; exit 1 }
+          }
+
+      - name: Check the browser extension
+        shell: pwsh
+        run: |
+          node --check extension/background.js
+          node --check extension/content.js
+          node --check extension/popup.js
+          Get-Content extension/manifest.json -Raw | ConvertFrom-Json | Out-Null
+
+      - name: Lint the Firefox package (0 errors required)
+        shell: pwsh
+        run: |
+          ./scripts/pack-extension.ps1
+          Expand-Archive dist/hooknexa-extension-firefox.zip fx
+          npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund   # addons-linter at the version locked in .github/ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          & .github/ci/node_modules/.bin/addons-linter.cmd --self-hosted fx
+          if ($LASTEXITCODE -ne 0) { throw 'addons-linter found errors' }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: HookNexa-Setup
+          path: HookNexa-Setup.exe

@@ -1,0 +1,31 @@
+# build output - Install.bat / GitHub Actions build HookNexa-Setup.exe from src\HookNexa.cs
+dist/
+*.exe
+*.dll
+*.pdb
+bin/
+obj/
+*.zip
+
+# never commit personal data
+cookies.txt
+*.cookies
+settings.ini
+extension.seen
+crash.log
+*.part
+
+# editor / OS
+.vs/
+.vscode/
+.idea/
+node_modules/
+Thumbs.db
+desktop.ini
+
+# test runs
+tests/out/
+__pycache__/
+
+# mono writes these when it crashes (tests on Linux)
+mono_crash.*.json

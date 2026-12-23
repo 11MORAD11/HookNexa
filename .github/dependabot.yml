@@ -1,0 +1,27 @@
+# Keeps everything the workflows run up to date: the GitHub Actions (pinned by commit SHA; Dependabot updates the SHA
+# and the version comment) and the locked CI tools in .github/ci (npm: addons-linter, web-ext; pip: the test tools).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /.github/ci
+    schedule:
+      interval: weekly
+    groups:
+      ci-npm:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /.github/ci
+    schedule:
+      interval: weekly
+    groups:
+      ci-pip:
+        patterns: ["*"]

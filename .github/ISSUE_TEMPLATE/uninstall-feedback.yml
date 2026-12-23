@@ -1,0 +1,28 @@
+name: Why I removed HookNexa · سبب إزالة HookNexa
+description: Optional feedback after uninstalling. HookNexa's last screen opens this form filled in; nothing is sent unless you press Create. · رأي اختياري بعد الإزالة، ولا يُرسل شيء ما لم تضغط Create.
+title: "Uninstall feedback: "
+labels: [uninstall-feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Everything below is public once you press **Create**; leave out anything personal.
+
+        شكرًا لإخبارنا. كل ما في هذه الصفحة يصبح عامًّا بعد الضغط على **Create**، فلا تكتب فيها شيئًا شخصيًّا.
+  - type: input
+    id: reason
+    attributes:
+      label: Reason · السبب
+      description: Filled in from the button you pressed. Change it if you like. · مأخوذ من الزر الذي ضغطته، ويمكنك تغييره.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else? (optional) · هل من شيء آخر؟ (اختياري)
+      description: What you were trying to download, what went wrong, or what would have kept you. · ما الذي حاولت تنزيله، وما الذي تعثّر، وما الذي كان سيُبقيك.
+  - type: input
+    id: version
+    attributes:
+      label: HookNexa version · إصدار HookNexa
+      description: Filled in by HookNexa. · يملؤه HookNexa.

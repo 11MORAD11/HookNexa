@@ -1,0 +1,13 @@
+# Blank issues stay enabled: HookNexa's "Report a problem" button opens /issues/new with a filled-in title and body
+# (no template), and GitHub sends that link to the template chooser when blank issues are disabled.
+blank_issues_enabled: true
+contact_links:
+  - name: Question · سؤال
+    url: https://github.com/11MORAD11/HookNexa/discussions
+    about: Ask how to do something in Discussions. · اسأل عن طريقة الاستعمال في صفحة النقاشات.
+  - name: Security problem · مشكلة أمنية
+    url: https://github.com/11MORAD11/HookNexa/security/advisories/new
+    about: Report security issues privately, not in a public issue. · أبلغ عن الثغرات الأمنية سرًّا، لا في بلاغ عام.
+  - name: Supported sites · المواقع المدعومة
+    url: https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md
+    about: Check whether a site is supported before reporting it. · تحقّق من أن الموقع مدعوم قبل الإبلاغ عنه.

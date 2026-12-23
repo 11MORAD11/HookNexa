@@ -1,0 +1,63 @@
+# HookNexa's risky file types: a browser download of one of these is never handed to HookNexa (extension/background.js
+# RISKY / RISKY_MIME), and the app refuses to save a hand-off whose final name or type is one (RiskyFile.ExtPattern /
+# MimePattern in src/HookNexa.cs). Both lists are generated from this file and checked against it:
+#     python3 scripts/risky-types.py write    (rewrites both lists; review the diff)
+#     python3 scripts/risky-types.py check    (tests/names_test.py runs it: fails when either list misses a type)
+#     python3 scripts/risky-types.py check --chromium <the pinned file>   (also derives [chromium] again from it)
+#
+# [chromium] Every extension Chromium itself treats as dangerous on Windows, from Chromium's own list, pinned:
+#   file:      components/safe_browsing/content/resources/download_file_types/download_file_types.asciipb
+#   revision:  chromium/chromium ea726d308b8fbe92552d898aff805b65a692d552, version_id 70
+#   sha256:    02d04779dffeef65263b4440c3a8cfbf369849423361672c82694868eaefc337 (git blob 1d7cffe1d249e1b69edde698fbc584d02bdd5d65)
+#   types:     sha256 0150e480efa70357225884cc68a534f9953bd4a1f03c5e2d362a6b240002fcb1 of the types below (sorted, one per line; check compares it)
+#   rule:      the setting Chromium builds for Windows (its gen_file_type_proto.py: the PLATFORM_TYPE_WINDOWS entry, else
+#              the entry without a platform, else default_file_type) has danger_level DANGEROUS or ALLOW_ON_USER_GESTURE
+#              (Chromium warns unless the user came to the file by a gesture). NOT_DANGEROUS types are not listed.
+#   update:    python3 scripts/risky-types.py from-chromium <that file> <revision>  (then write, check, and the tests)
+# [hooknexa] HookNexa's own extras, which Chromium on Windows doesn't flag: disk images, macro-enabled Office and
+#   Office add-in files, OneNote, remote-desktop and sandbox files, update packages and cabinets, certificates, and
+#   the scripts a common Windows interpreter runs on a double-click (Git Bash, AutoHotkey, AutoIt).
+#   Windows themes (.theme, .themepack, .desktopthemepackfile): a double-click applies one, and it loads what it points to
+#   (ThemeBleed CVE-2023-38146; NTLM leaks through remote paths, CVE-2024-21320). Not .mcl (Windows Media Center, gone from
+#   Windows 10 and 11) nor .wll (a Word add-in is loaded from Word's startup folder, not by opening the file).
+#   Archives (.zip, .7z, .rar, .apk...) are not risky: they are handed over and get the Mark of the Web.
+# [mime] MIME types, as regular-expression pieces after "application/" (the extension and the app use the same pieces).
+
+[chromium] 168
+accda accdb accde accdr ad ade adp app application appref-ms appx appxbundle asp asx bas bat bgi cer cfg chi chm class
+cmd com cpi cpl crt crx der diagcab diagcfg diagpkg dll drv efi eml exe fon fxp gadget grp hlp hta htt img inf ini ins
+inx iqy isp isu jar jnlp job js jse library-ms lnk local mad maf mag mam manifest maq mar mas mat mau mav maw mda mdb
+mde mdt mdw mdz mht mhtml mmc mof msc msg msh msh1 msh1xml msh2 msh2xml mshxml msi msix msixbundle msp mst ocx ops oxt
+paf partial pcd pif pl plg prf prg ps1 ps1xml ps2 ps2xml psc1 psc2 psm1 pst py pyc pyd pyo pyw pyz pyzw rb reg rels
+rgs scf scr sct search-ms settingcontent-ms shb shs slk spl swf sys u3p url vb vbe vbs vbscript vdx vsd vsdm vsdx
+vsmacros vss vssm vssx vst vstm vstx vsw vsx vtx website ws wsc wsf wsh xbap xll xml xnk xrm-ms xsd xsl
+
+[hooknexa]
+appinstaller psd1 searchconnector-ms iso vhd vhdx vmdk dmg docm dotm xlsm xltm xlam pptm potm ppam ppsm sldm one
+onepkg rdp wsb xlsb xla xlm vsto msu cab accdt ppa p7b sh bash ahk au3 theme themepack desktopthemepackfile
+
+[mime]
+x-msdownload
+x-msdos-program
+x-dosexec
+vnd\.microsoft\.portable-executable
+x-msi
+x-ms-installer
+x-ms-shortcut
+hta
+x-iso9660-image
+x-apple-diskimage
+x-raw-disk-image
+x-virtualbox-vhdx?
+onenote
+x-bat
+x-sh
+javascript
+x-javascript
+vnd\.ms-[a-z]+\.[a-z.]*macroenabled\.12
+vnd\.ms-htmlhelp
+x-chm
+x-python-code
+x-shockwave-flash
+x-chrome-extension
+x-ms-application

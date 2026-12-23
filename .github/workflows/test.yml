@@ -1,0 +1,137 @@
+name: Tests
+
+# Everything that can be tested without Windows, on every push and pull request:
+# extension logic (node --test), the page card and toolbar popup in a real Chromium (Playwright),
+# format choice (yt-dlp, offline), the app's offline self-test, and real downloads with every option
+# through the app itself (mono + Xvfb + yt-dlp + ffmpeg, from a local test site).
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04   # not -latest: the window sizes and mono's version are measured on this one
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Tools (mono, ffmpeg, Xvfb, yt-dlp, Playwright)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mono-complete xvfb xdotool qpdf poppler-utils fonts-noto-core   # Noto: without a font as narrow as Windows' the window checks fail; qpdf / pdftoppm check the PDFs HookNexa makes; xdotool clicks the real window (settings_e2e.py)
+          pip install -q --require-hashes -r .github/ci/requirements.txt   # exact versions and hashes; yt-dlp[default] includes mutagen (cover art), like the Windows yt-dlp.exe
+          python -m playwright install --with-deps chromium
+          # A pinned FFmpeg for the tests: yt-dlp/FFmpeg-Builds' Linux 64-bit GPL "master" build of 2026-11-29 (N-129398-gbfce5ca571),
+          # from that dated release, checked against the SHA-256 written here (not against a checksum file of the same release).
+          # It is NOT the build HookNexa installs on Windows (Gyan's FFmpeg 9.1 shared build, pinned in the app's Pins);
+          # it is a recent master build, because Ubuntu's older ffmpeg can't read animated WebP stickers.
+          # The last build of each month stays on that project for 24 months. To move on: pick a newer month-end
+          # autobuild-* release, download its linux64-gpl .tar.xz, compare its hash with that release's checksums.sha256,
+          # and change the three values below.
+          FF_TAG=autobuild-2026-11-29-21-54
+          FF_FILE=ffmpeg-N-129398-gbfce5ca571-linux64-gpl.tar.xz
+          FF_SHA256=8240b858d18ef9a725072d457fe9042e1aa7a9d87256759fb5f845c14b9d5acb
+          curl -sSfL -o /tmp/ff.tar.xz "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/$FF_TAG/$FF_FILE"
+          echo "$FF_SHA256  /tmp/ff.tar.xz" | sha256sum -c -
+          mkdir -p /opt/ffm && tar xf /tmp/ff.tar.xz -C /opt/ffm --strip-components=1
+          echo "FFMPEG_DIR=/opt/ffm/bin" >> "$GITHUB_ENV"
+          echo "/opt/ffm/bin" >> "$GITHUB_PATH"
+          # qpdf's own Linux build of the version the app pins for Windows (Pins.OnDemand), checked against the SHA-256 written
+          # here (from qpdf's signed list, like the app's pin; scripts/pin-engines.py checks that signature): merging PDFs
+          QPDF_VERSION=12.4.4
+          QPDF_SHA256=97a6a97d983827e9e89694b02936c41bd832af0646a7dd0058825cb4f6da4f04
+          grep -qF "qpdf-$QPDF_VERSION-mingw64.zip" src/HookNexa.cs || { echo "HookNexa pins another qpdf than this workflow"; exit 1; }
+          curl -sSfL --retry 3 -o /tmp/qpdf.zip "https://github.com/qpdf/qpdf/releases/download/v$QPDF_VERSION/qpdf-$QPDF_VERSION-bin-linux-x86_64.zip"
+          echo "$QPDF_SHA256  /tmp/qpdf.zip" | sha256sum -c -
+          sudo mkdir -p /opt/qpdf && sudo unzip -q /tmp/qpdf.zip -d /opt/qpdf
+          echo "QPDF_DIR=/opt/qpdf" >> "$GITHUB_ENV"
+
+      - name: Pinned tools (web-ext for the Firefox package lint; exact versions from .github/ci/package-lock.json)
+        run: npm ci --prefix .github/ci --ignore-scripts --no-audit --no-fund
+
+      - name: The risky list's Chromium part, derived again from Chromium's own file (C-5)
+        run: |
+          # The revision, path and SHA-256 are pinned here, not read from the file being checked: scripts/risky-types.txt must
+          # name the same ones, so a change of revision always shows in this workflow (C-6). risky-types.py then checks the
+          # git blob and derives the [chromium] section again; names_test does the same with the variable.
+          CHROMIUM_REV=ea726d308b8fbe92552d898aff805b65a692d552
+          CHROMIUM_SHA256=02d04779dffeef65263b4440c3a8cfbf369849423361672c82694868eaefc337
+          CHROMIUM_FILE=components/safe_browsing/content/resources/download_file_types/download_file_types.asciipb
+          grep -qxE "#   revision:  chromium/chromium $CHROMIUM_REV, version_id [0-9]+" scripts/risky-types.txt || { echo "risky-types.txt names another Chromium revision than this workflow"; exit 1; }
+          grep -qxE "#   sha256:    $CHROMIUM_SHA256 \(git blob [0-9a-f]{40}\)" scripts/risky-types.txt || { echo "risky-types.txt names another SHA-256 than this workflow"; exit 1; }
+          grep -qxF "#   file:      $CHROMIUM_FILE" scripts/risky-types.txt || { echo "risky-types.txt names another file than this workflow"; exit 1; }
+          curl -sSfL --retry 3 -o /tmp/download_file_types.asciipb "https://raw.githubusercontent.com/chromium/chromium/$CHROMIUM_REV/$CHROMIUM_FILE"
+          echo "$CHROMIUM_SHA256  /tmp/download_file_types.asciipb" | sha256sum -c -
+          python scripts/risky-types.py check --chromium /tmp/download_file_types.asciipb
+          echo "HOOKNEXA_CHROMIUM_ASCIIPB=/tmp/download_file_types.asciipb" >> "$GITHUB_ENV"
+
+      - name: Extension logic (and web-ext lint of the Firefox package)
+        run: node --test tests/*.test.mjs
+
+      - name: Page card, toolbar popup, picker, Instagram (Chromium)
+        run: |
+          python tests/card_test.py
+          python tests/popup_test.py
+          python tests/bidi_test.py
+          python tests/names_test.py
+          python tests/pin_test.py
+          python tests/picker_test.py
+          python tests/instagram_test.py
+
+      - name: Format choice (offline)
+        run: python tests/formats_test.py
+
+      - name: Build with mono (C# 5, warnings are errors) and self-test
+        run: |
+          bash tests/build-mono.sh
+          mono tests/out/HookNexa.exe --test
+          xvfb-run -a mono tests/out/HookNexa.exe --portable --uitest
+          xvfb-run -a mono tests/out/HookNexa.exe --portable --uitest --lang en
+          xvfb-run -a mono tests/out/HookNexa.exe --portable --files-uitest
+
+      - name: No test mode touches the user's settings, registry, folders or clipboard
+        run: python tests/isolation_test.py
+
+      - name: Settings in the real window (tray switches clicked, height after each note)
+        run: python tests/settings_e2e.py
+
+      - name: Every option through the real app
+        run: xvfb-run -a python tests/matrix_test.py
+
+      - name: A whole playlist through the real app (partial failure, started again, compress)
+        run: xvfb-run -a python tests/playlist_test.py
+
+      - name: Convert / Compress / right-click menu / stickers through the real app
+        run: xvfb-run -a python tests/tools_test.py
+
+      - name: Files that are not what they are called, and every format HookNexa opens
+        run: xvfb-run -a python tests/manifest_test.py
+
+      - name: A site whose videos, sound, covers and subtitles are really lists naming a file on the PC; then real HLS and DASH
+        run: xvfb-run -a python tests/hostile_site_test.py
+
+      - name: The options given to the engines, by what they do (the user's own settings and plugins, caches, cookies, unfinished pieces, deno)
+        run: xvfb-run -a python tests/engine_options_test.py
+
+      - name: Merge through the real app (videos in sync at every join, sound to the sample, PDF pages compared; Cancel, a kill, a full disk)
+        run: xvfb-run -a python tests/join_test.py
+
+      - name: Ordinary files through the real app (a local server that misbehaves on purpose; SHA-256 of every file)
+        run: xvfb-run -a python tests/files_test.py

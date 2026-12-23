@@ -1,0 +1,94 @@
+{
+  "manifest_version": 3,
+  "name": "HookNexa",
+  "version": "1.0.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
+  "homepage_url": "https://github.com/11MORAD11/HookNexa",
+  "minimum_chrome_version": "130",
+  "incognito": "not_allowed",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArNdIGqO0XouKUgCM0Bstov9ANQ3U8wkcpcozc3xHLB7t8rZM6FUzGit5Ai+ZrY18z7kn6OsosKt+msMlEHhTKpl02f5kh2n4ZIQ2dkEfCx9IVk+phePAsahP/dqnndj1QkYIj+Pcz3NKowoj/3B+d5mCPmYrokJExIc8xVovnHx4/uGips7VvBrFmFk7T9Tv9LrcGRBWrmTrLjCalxx5z3ymD3nv9/qljd/naLtlB8+YoOOnfpfacCKN8fYFrImbceoNbhF60zLd+EuI8UeTz0kEK8wUxEvq5xyN2Cu9uLYuFCxXn9cRtuYtxQIfJp1KiHHS7/VQ6MQdi/bpAZRW3QIDAQAB",
+  "permissions": [
+    "contextMenus",
+    "nativeMessaging",
+    "cookies",
+    "storage",
+    "webRequest",
+    "scripting",
+    "activeTab",
+    "downloads"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icon48.png",
+        "fonts/plex-arabic-400.woff2",
+        "fonts/plex-arabic-700.woff2"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "use_dynamic_url": true
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "stub.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*.instagram.com/*",
+        "*://*.x.com/*",
+        "*://*.twitter.com/*",
+        "*://*.reddit.com/*",
+        "*://*.tiktok.com/*",
+        "*://*.youtube.com/*",
+        "*://*.pinterest.com/*",
+        "*://*.facebook.com/*",
+        "*://*.threads.net/*",
+        "*://*.threads.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ],
+  "action": {
+    "default_title": "HookNexa",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
+  },
+  "commands": {
+    "pick": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "__MSG_pickDescription__"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

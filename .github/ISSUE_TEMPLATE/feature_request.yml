@@ -1,0 +1,24 @@
+name: Idea · اقتراح فكرة
+description: Suggest something that would make HookNexa better · اقترح ما يجعل HookNexa أفضل
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You may write in English or Arabic. · اكتب بالعربية أو بالإنجليزية.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea · فكرتك
+      description: What would you like HookNexa to do? · ماذا تريد أن يفعل HookNexa؟
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful? · ما فائدتها؟
+      description: The problem it solves, or how you would use it. · المشكلة التي تحلّها، أو كيف ستستعملها.
+  - type: input
+    id: site
+    attributes:
+      label: Related site (optional) · موقع ذو صلة (اختياري)

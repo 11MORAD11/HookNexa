@@ -1,0 +1,10 @@
+{
+  "name": "hooknexa-ci-tools",
+  "private": true,
+  "description": "Exact versions of the tools the workflows run (installed with npm ci; Dependabot keeps them current).",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "addons-linter": "10.18.0",
+    "web-ext": "10.10.0"
+  }
+}

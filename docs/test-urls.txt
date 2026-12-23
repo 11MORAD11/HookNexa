@@ -1,0 +1,23 @@
+# HookNexa smoke-test links. One per line:  platform | mode | url | note
+# Only public or Creative Commons content. A smoke test (planned, not built yet) would run yt-dlp/gallery-dl with --simulate (no full download).
+# Lines starting with "#" are ignored. "TODO" lines still need a stable public link (pick one from the
+# platform's own official account and run the smoke test once before adding it).
+# The first block has not been run from CI yet: the first smoke run confirms it.
+# note "home" = the site blocks GitHub runners; try it on a home connection instead.
+
+youtube   | video | https://www.youtube.com/watch?v=aqz-KE-bpKQ | Big Buck Bunny, Blender Foundation, CC BY
+youtube   | audio | https://www.youtube.com/watch?v=aqz-KE-bpKQ | audio-only path
+vimeo     | video | https://vimeo.com/1084537 | Big Buck Bunny, CC BY
+commons   | video | https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_4K.webm | Wikimedia Commons, CC BY
+commons   | image | https://commons.wikimedia.org/wiki/Special:FilePath/Example.jpg | direct image file
+commons   | gif   | https://commons.wikimedia.org/wiki/Special:FilePath/Earth_rotation.gif | real GIF file (redirects to the original), keep as-is
+
+# TODO x          | video | <public post from an official account>
+# TODO x          | gif   | <public post with an animated GIF (tweet_video MP4)>                 | home
+# TODO instagram  | image | <public carousel post>                                                | home
+# TODO tiktok     | video | <public video from an official account>                                | home
+# TODO reddit     | video | <public v.redd.it post>
+# TODO facebook   | video | <public page video>                                                    | home
+# TODO giphy      | gif   | <giphy.com/gifs/... page: must resolve to the original .gif>
+# TODO tenor      | gif   | <tenor.com/view/... page>
+# TODO imgur      | gif   | <i.imgur.com/....gifv: MP4 -> .gif>
