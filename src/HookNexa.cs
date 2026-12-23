@@ -1690,7 +1690,8 @@ static class TestRun
             using (var k = root.OpenSubKey(path))
             {
                 if (k == null) return;
-                d["key " + path] = "";
+                // Windows makes these two keys itself, empty, at some moment of a new account: only what is in them counts
+                if (path != Startup.RunKey && path != Startup.ApprovedKey) d["key " + path] = "";
                 foreach (string v in k.GetValueNames())
                 {
                     object o = k.GetValue(v);
@@ -4954,7 +4955,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             }
             Console.WriteLine("heights: " + string.Join(" ", h.ConvertAll(delegate (int x) { return x.ToString(); }).ToArray()));
             check("settings make the window taller", h[1] > h[0]);
-            check("details make it taller again", h[2] > h[1]);
+            // a low screen (GitHub's Windows runners: 1024 x 768) has no room left once Settings are open: the window is as tall as it gets
+            bool full = h[1] + Height - ClientSize.Height >= Screen.FromControl(this).WorkingArea.Height - 48;
+            check("details make it taller again" + (full ? " (or it already fills this screen)" : ""), h[2] > h[1] || (full && h[2] == h[1]));
             check("closing details gives back the same height (settings open)", h[3] == h[1]);
             check("closing settings gives back the start height", h[4] == h[0]);
             check("details alone: taller, then the start height again", h[5] > h[0] && h[6] == h[0]);
