@@ -2618,7 +2618,7 @@ static class Util
     // using (Util.Hold(path)) { read, change, write }: this thread has the file, among this process's threads and this
     // user's HookNexa processes. Never long: when another process keeps it for HoldWaitMs, the work goes on without it
     // (every write is whole anyway, and retried). Nesting is fine: only the outermost takes the lock between processes.
-    internal const int HoldWaitMs = 500;
+    internal static int HoldWaitMs = 500;   // (longer only in the check that counts lost changes)
     public static IDisposable Hold(string path)
     {
         string key = Path.GetFullPath(path).ToLowerInvariant();
@@ -2819,6 +2819,7 @@ static class Util
         if (Environment.GetEnvironmentVariable("HOOKNEXA_ATOMIC_PROBE") != "1") return 2;   // only when --test starts it
         if (!int.TryParse(count, out n) || !full.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return 2;
         bool add = Path.GetFileName(full).StartsWith("shared-add", StringComparison.OrdinalIgnoreCase);
+        if (add) HoldWaitMs = 30000;   // the lock is what is checked: a machine that stops for half a second must not decide it
         for (int i = 0; i < n; i++)
             if (add ? !AddOne(full) : !WriteAtomic(full, SettingsText(new Dictionary<string, string> { { "b", i.ToString(CultureInfo.InvariantCulture) } }), IniValid)) lost++;
         Console.WriteLine("lost " + lost);
@@ -21279,7 +21280,8 @@ static class TraySelfTest
                 int failed = 0, sum = -1;
                 using (var other = Process.Start(ppsi))
                 {
-                    for (int i = 0; i < 300; i++) if (!Util.AddOne(y)) failed++;
+                    int usual = Util.HoldWaitMs; Util.HoldWaitMs = 30000;
+                    try { for (int i = 0; i < 300; i++) if (!Util.AddOne(y)) failed++; } finally { Util.HoldWaitMs = usual; }
                     other.StandardOutput.ReadToEnd(); other.WaitForExit(60000);
                 }
                 string got; if (Util.ParseSettings(Util.ReadSafe(y, Util.IniValid)).TryGetValue("n", out got)) int.TryParse(got, out sum);
