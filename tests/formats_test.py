@@ -37,5 +37,7 @@ ok("the site's rank still counts at one height: normal AAC, not the low-quality 
 ok("no sound at 1080p: picture-only H.264 1080p", pick("bv/bv*", MP4.replace("res,", "res:1080,")) == "137")
 ok("no sound: picture-only stream", pick("bv/bv*", MP4) == "313")
 ok("audio: original language, never the dub", pick("ba/b") == "251")
+ok("HookNexa.cs still builds this audio sort", '"-S", "lang,quality,acodec:aac"' in SRC)
+ok("audio, Original / M4A / AAC: the site's own normal AAC in the original language (plays everywhere, not converted)", pick("ba/b", "lang,quality,acodec:aac") == "140")
 print("ALL PASSED" if not fails else "%d FAILED" % fails)
 sys.exit(1 if fails else 0)

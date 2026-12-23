@@ -3931,6 +3931,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     // The first-run video quality: 1080p, where sites still offer H.264 + AAC, so the MP4 plays on every phone, TV, editor
     // and chat app at a sensible size; "Best quality" (4K, often VP9/AV1, a 10-minute video ~1.5 GB) stays one choice away.
     internal const string DefaultVq = "1080";
+    // what a new user gets (LoadSettings with nothing stored): it plays everywhere, nothing extra is fetched or asked
+    const string DefaultVf = "mp4", DefaultAf = "best", DefaultAb = "best", DefaultSubs = "off";
+    internal static string DefaultsForTest() { return DefaultVq + " " + DefaultVf + " " + DefaultAf + " " + DefaultAb + " " + DefaultSubs; }
     internal static string[] VqCodesForTest { get { return VqCodes; } }
     static readonly string[] VqCodes = { "best", "2160", "1440", "1080", "720", "480", "360", "240", "144", "smallest" };
     static readonly string[] VqNamesAr = { Loc.T("أفضل جودة", "Best quality"), "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p", Loc.T("أصغر حجم", "Smallest size") };
@@ -4932,6 +4935,10 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         var steps = new List<MethodInvoker>();
         var h = new List<int>();
         MethodInvoker note = delegate { h.Add(ClientSize.Height); };
+        // As a window that began hidden, for a download from the browser, and was opened then: Windows makes it anew (Reveal). Settings
+        // opened for the first time in such a window ended HookNexa, and the download with it: the card and the window were each
+        // fitted to the other without end (a stack overflow: no check after it runs, and the exit code is not 0).
+        if (!LayoutOnly) { ShowInTaskbar = false; ShowInTaskbar = true; }
         steps.Add(note);
         steps.Add(delegate { ToggleSettings(); }); steps.Add(note);   // h1: settings open
         steps.Add(delegate { ToggleLog(); }); steps.Add(note);        // h2: + details
@@ -6082,35 +6089,45 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     static readonly Padding settingsPad = new Padding(18, 12, 18, 14);
     void FitSettings()
     {
-        if (fitting || settings == null || !settings.Visible) return;
+        // The card's height and the window's depend on each other: a card in a window that is too tall is stretched back at once,
+        // until the window has been fitted too. So both are done in turn, a few times at most, never one inside the other.
+        for (int i = 0; i < 6 && FitSettingsOnce(); i++) { }
+    }
+    bool FitSettingsOnce()   // false: nothing to change
+    {
+        if (fitting || settings == null || !settings.Visible) return false;
         int top = int.MaxValue, bottom = int.MinValue;
         foreach (Control c in settings.Controls)   // from the first row to the last, whatever the card is scrolled to
             if (c.Visible) { top = Math.Min(top, c.Top - c.Margin.Top); bottom = Math.Max(bottom, c.Bottom + c.Margin.Bottom); }
-        if (top == int.MaxValue) return;
+        if (top == int.MaxValue) return false;
         int full = bottom - top + settings.Padding.Vertical;
-        if (full <= 40) return;
+        if (full <= 40) return false;
         int room = settling ? 0 : SettingsRoom();
         bool scroll = room > 0 && full > room;
         int h = scroll ? room : full;
-        if (settings.Height == h && settings.AutoScroll == scroll) return;
+        if (settings.Height == h && settings.AutoScroll == scroll) return false;
         fitting = true;
-        if (settings.AutoScroll != scroll)
+        try
         {
-            // the scroll bar takes the place of the card's inner margin on that side, so the rows keep their width
-            int bar = scroll ? Math.Min(settingsPad.Right, SystemInformation.VerticalScrollBarWidth) : 0;
-            // (Windows puts an Arabic card's bar on the left, and a mirrored window doesn't mirror its panels' margins)
-            settings.Padding = FromRight ? new Padding(settingsPad.Left - bar, settingsPad.Top, settingsPad.Right, settingsPad.Bottom)
-                                                             : new Padding(settingsPad.Left, settingsPad.Top, settingsPad.Right - bar, settingsPad.Bottom);
-            settings.AutoScrollPosition = new Point(0, 0);   // rows back in their places before the bar comes or goes
-            settings.AutoScroll = scroll;
+            if (settings.AutoScroll != scroll)
+            {
+                // the scroll bar takes the place of the card's inner margin on that side, so the rows keep their width
+                int bar = scroll ? Math.Min(settingsPad.Right, SystemInformation.VerticalScrollBarWidth) : 0;
+                // (Windows puts an Arabic card's bar on the left, and a mirrored window doesn't mirror its panels' margins)
+                settings.Padding = FromRight ? new Padding(settingsPad.Left - bar, settingsPad.Top, settingsPad.Right, settingsPad.Bottom)
+                                                                 : new Padding(settingsPad.Left, settingsPad.Top, settingsPad.Right - bar, settingsPad.Bottom);
+                settings.AutoScrollPosition = new Point(0, 0);   // rows back in their places before the bar comes or goes
+                settings.AutoScroll = scroll;
+            }
+            // how far it scrolls: Windows counts a table's rows without the card's margins, which left the last row 12 px under the edge
+            var all = scroll ? new Size(0, full) : Size.Empty;
+            if (settings.AutoScrollMinSize != all) { settings.AutoScrollMinSize = all; settings.AutoScroll = scroll; }   // (setting it turns AutoScroll on)
+            settings.Height = h;
+            settings.Scrolling = scroll;
+            FitHeight();   // (with `fitting` on it leaves the card alone)
         }
-        // how far it scrolls: Windows counts a table's rows without the card's margins, which left the last row 12 px under the edge
-        var all = scroll ? new Size(0, full) : Size.Empty;
-        if (settings.AutoScrollMinSize != all) { settings.AutoScrollMinSize = all; settings.AutoScroll = scroll; }   // (setting it turns AutoScroll on)
-        settings.Height = h;
-        settings.Scrolling = scroll;
-        fitting = false;
-        FitHeight();
+        finally { fitting = false; }
+        return true;
     }
 
     // The most the settings card may take: the screen's work area minus the title bar and the rest of the window
@@ -8853,12 +8870,12 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         var d = Util.LoadSettings();
         string v;
         Pick(vqCb, VqCodes, d, "vq", DefaultVq);
-        Pick(vfCb, VFormats, d, "vf", "mp4");
-        Pick(afCb, AFormats, d, "af", "best");
-        Pick(abCb, AbCodes, d, "ab", "best");
+        Pick(vfCb, VFormats, d, "vf", DefaultVf);
+        Pick(afCb, AFormats, d, "af", DefaultAf);
+        Pick(abCb, AbCodes, d, "ab", DefaultAb);
         popupCk.Checked = !d.TryGetValue("popup", out v) || v == "1";
         // "subs" was 0/1 before languages could be chosen: 1 meant Arabic (then English)
-        string sm = d.TryGetValue("subs", out v) ? (v == "1" ? "ar" : v == "0" ? "off" : v) : "off";
+        string sm = d.TryGetValue("subs", out v) ? (v == "1" ? "ar" : v == "0" ? "off" : v) : DefaultSubs;
         subsCb.SelectedIndex = Math.Max(0, Array.IndexOf(SubModes, sm));
         Pick(subsLangCb, subsCodes, d, "subslang", DefaultOtherLang(CultureInfo.InstalledUICulture.Name));
         ShowSubLang();
@@ -8955,6 +8972,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             string engineFmt = fmt == "ogg" ? "vorbis" : fmt;
             a.AddRange(new[] { "-f", "ba/b", "-x", "--audio-format", engineFmt, "--audio-quality", ab == "best" ? "0" : ab + "K" });
             if (fmt == "aac") a.AddRange(new[] { "--remux-video", "aac" });
+            // "Original" is the site's own sound, not converted. Of two equally good ones the AAC (.m4a) is taken: it plays on every
+            // phone, TV and car, an .opus doesn't. M4A and AAC start from it too, so they are not compressed a second time.
+            if (fmt == "best" || fmt == "m4a" || fmt == "aac") a.AddRange(new[] { "-S", "lang,quality,acodec:aac" });
             thumbOk = fmt == "best" || fmt == "mp3" || fmt == "m4a" || fmt == "opus" || fmt == "flac" || fmt == "ogg";
         }
         else if (makeGif)
@@ -11443,6 +11463,7 @@ Check("M-C: YouTube's bot check never pulls the account by itself: it is recogni
             Check("section label for file names (no ':')", MainForm.Clock("75.5") == "1m15s" && MainForm.Clock("3725") == "1h02m05s");
 
             // subtitles by language
+            Check("a new user's downloads: 1080p, MP4, the original sound, no subtitles", MainForm.DefaultsForTest() == "1080 mp4 best best off");
             Func<string, string> sl = delegate (string c) { return c + ",(?-i:" + c + "-[A-Z0-9].*)," + c + "-orig"; };
             Check("subtitles: Arabic / English / off", MainForm.SubLangs("ar", null, null, null) == sl("ar") && MainForm.SubLangs("en", "fr", "de", "ar") == sl("en") && MainForm.SubLangs("off", "fr", "en", "en") == null);
             Check("subtitles: the video's own language (en-US -> en), unknown -> YouTube's spoken-language captions",

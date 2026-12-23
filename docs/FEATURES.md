@@ -74,8 +74,8 @@ and **Only files of at least:** sets the size: 1 MB (the default), 10 MB, 50 MB 
 - **Video:** **Best quality** or a fixed height (2160p (4K) down to 144p); MP4, MKV, WebM, MOV or AVI.
   MP4 prefers H.264 and AAC at the same resolution, so it plays on phones, TVs and editors.
 - **Smaller files: AV1 (newer devices):** videos come as AV1, and the **Download video** button then shows "AV1". **No sound**, next to it, saves the video without sound.
-- **Audio:** the original, or MP3, M4A, OPUS, WAV, FLAC, AAC or OGG, each a real file of that type.
-- **Subtitles:** the video's own language, Arabic, English or one of 20 others, inside the video (AVI gets a separate `.srt`). On YouTube HookNexa takes the best it finds: subtitles written by people, then the captions of a dubbed track, then one machine translation. When YouTube refuses them, the video is saved without them and HookNexa says so.
+- **Audio:** the original as the site has it (AAC in an `.m4a` when there is one, because it plays everywhere), or MP3, M4A, OPUS, WAV, FLAC, AAC or OGG, each a real file of that type.
+- **Subtitles** (off unless you turn them on): the video's own language, Arabic, English or one of 20 others, inside the video (AVI gets a separate `.srt`). On YouTube HookNexa takes the best it finds: subtitles written by people, then the captions of a dubbed track, then one machine translation. When YouTube refuses them, the video is saved without them and HookNexa says so.
 - **Downloads at once:** 1 to 3 (default 2), videos and files together. Video and audio jobs still run one at a time.
 - Files go to your **Downloads** folder (the one Windows uses, also after you move it to another drive). You can choose another folder.
 
