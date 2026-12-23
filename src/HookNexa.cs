@@ -378,6 +378,7 @@ static class Program
     // (Report a problem: a prefilled GitHub issue the user reads and sends; nothing is sent by itself).
     static void Crash(Exception e)
     {
+        if (TestRun.On && TestRun.Ended) return;   // the checks are over and the process is on its way out: its result stands
         string text = e == null ? "unknown error" : e.ToString();
         try { File.WriteAllText(Path.Combine(Paths.Data, "crash.log"), DateTime.Now + "\r\n" + text); } catch { }
         if (TestRun.On) { Console.WriteLine("FAIL crash: " + text); Console.Out.Flush(); Environment.Exit(1); }   // nobody is there to read a dialog
@@ -1610,6 +1611,13 @@ static class TestRun
         AppDomain.CurrentDomain.ProcessExit += delegate { End(); };
     }
 
+    // The end of the window checks. The windows go first: while the process ends, Windows can still ask one to draw itself, and
+    // .NET's drawing is already shut down then ("Parameter is not valid").
+    public static void Leave(int code)
+    {
+        foreach (Form f in new System.Collections.ArrayList(Application.OpenForms)) try { f.Hide(); } catch { }
+        Environment.Exit(code);
+    }
     public static bool Ended { get; private set; }
     public static void End()
     {
@@ -4950,7 +4958,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                 Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
                 Console.Out.Flush();
                 DropTestRegistry();   // [tray]
-                Environment.Exit(fails);
+                TestRun.Leave(fails);
                 return;
             }
             Console.WriteLine("heights: " + string.Join(" ", h.ConvertAll(delegate (int x) { return x.ToString(); }).ToArray()));
@@ -5287,7 +5295,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             Console.Out.Flush();
             DropTestRegistry();   // [tray]
             DropTray();           // [tray] mono hangs in Exit while its tray icon is shown
-            Environment.Exit(fails);
+            TestRun.Leave(fails);
         };
         t.Start();
     }
@@ -18217,7 +18225,7 @@ class FilesPanel : TableLayoutPanel
             Console.WriteLine(fails == 0 ? "ALL PASSED" : fails + " FAILED");
             Console.Out.Flush();
             try { Directory.Delete(d, true); } catch { }
-            Environment.Exit(fails);
+            TestRun.Leave(fails);
         };
         Application.Run(f);
         return fails;
