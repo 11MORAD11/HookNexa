@@ -5500,6 +5500,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                     sf.Show(); for (int k = 0; k < 3; k++) Application.DoEvents();
                     sf.StateForTest(state); for (int k = 0; k < 3; k++) Application.DoEvents();
                     if (state == "installing" && !many) check(lang + ", Setup: the percentage never goes back, and starts again with a new try", sf.PercentHolds());
+                    if (state == "installing" && !many) check(lang + ", Setup: the bar first, then the words, then the glass; 'Done' at the end", sf.StagesHold());
                     var bad = LayoutProblems(sf); bad.AddRange(sf.Cut());
                     foreach (string s in bad) Console.WriteLine("  " + lang + ", Setup: " + s);
                     check(lang + ", Setup, " + state + ", " + (many ? all.Count + " browsers" : "one browser") + ": nothing is cut off or outside the window (" + bad.Count + " problems, " + sf.ClientSize + ")", bad.Count == 0);
@@ -14885,12 +14886,12 @@ static class FirefoxAddon
     public static string AskAgainText { get { return Loc.T("اطلب الإضافة في Firefox من جديد", "Ask in Firefox again"); } }
 }
 
-// The wait while Setup downloads: tea in Arabic, coffee in English. The glass fills as the download goes on
-// (its level is the bar's own value). Drawn here, so it is sharp at every display scale.
+// The wait while Setup downloads: tea in Arabic, coffee in English. The glass is full at the start and is drunk as the
+// download goes on (what is left of it is what is left of the bar). Drawn here, so it is sharp at every display scale.
 class HotDrink : Control
 {
     int target; float level, t;
-    bool coffee;
+    bool coffee; float shown = 1f;
     readonly Timer anim = new Timer { Interval = 33 };   // runs only while the glass shows
     public HotDrink()
     {
@@ -14899,7 +14900,8 @@ class HotDrink : Control
         anim.Tick += delegate { t += 0.033f; level += (target - level) * 0.06f; Invalidate(); };
     }
     public bool Coffee { get { return coffee; } set { coffee = value; Invalidate(); } }
-    public int Value { get { return target; } set { target = Math.Max(0, Math.Min(1000, value)); } }   // 0..1000, like Bar
+    public int Value { get { return target; } set { target = Math.Max(0, Math.Min(1000, value)); } }   // how much of the download is done, 0..1000, like Bar
+    public float Shown { get { return shown; } set { shown = Math.Max(0f, Math.Min(1f, value)); Invalidate(); } }   // 0: not there yet, 1: all there
     internal void Still(int value) { target = value; level = value; Invalidate(); }
     protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); anim.Enabled = Visible; }
     protected override void Dispose(bool disposing)
@@ -14949,12 +14951,16 @@ class HotDrink : Control
     {
         var g = e.Graphics; g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
         g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        float k = Math.Min(Width / 120f, Height / 116f), full = level / 1000f;
+        float k = Math.Min(Width / 120f, Height / 116f), full = Math.Max(0.03f, 1f - level / 1000f);   // a last sip stays, with the mint
+        if (shown <= 0f) return;
         g.TranslateTransform((Width - 120 * k) / 2, (Height - 116 * k) / 2); g.ScaleTransform(k, k);
         Saucer(g, full);
         if (coffee) Ear(g);
         Glass(g, full);
         Steam(g, Math.Min(1f, full * 5));
+        if (shown >= 1f) return;
+        g.ResetTransform();   // coming in: the window's colour over it, thinner and thinner
+        using (var b = new SolidBrush(Color.FromArgb((int)(255 * (1f - shown)), Parent != null ? Parent.BackColor : Theme.Bg))) g.FillRectangle(b, -1, -1, Width + 2, Height + 2);
     }
 
     void Saucer(Graphics g, float full)
@@ -15077,7 +15083,7 @@ class HotDrink : Control
             float u = (t * 0.45f + n * 0.5f) % 1f, s = 0.15f + 0.8f * u;
             using (var pen = new Pen(C((int)(70 * (1 - u) * Math.Min(1, full * 4)), 255, 240, 214), 0.6f)) g.DrawEllipse(pen, X - rx * s, y - rx * Tilt * s, 2 * rx * s, 2 * rx * Tilt * s);
         }
-        if (coffee) Milk(g, y, rx); else Mint(g, y, rx);
+        if (coffee) { if (full > 0.12f) Milk(g, y, rx); } else Mint(g, y, rx);
         using (var pen = new Pen(coffee ? C(210, 246, 212, 164) : C(200, 255, 198, 122), 0.8f)) g.DrawArc(pen, top, 8, 164);
     }
     // a heart of milk, as a barista pours it
@@ -15319,7 +15325,7 @@ class SetupForm : Form
         if (Array.IndexOf(States, state) > 2) { Failed(state == "other" ? new Exception("x") : (Exception)new EngineTrouble(state, "gallery-dl.exe", "test")); return; }
         installBtn.Visible = false; arBtn.Enabled = enBtn.Enabled = false;
         foreach (var p in browserPills) p.Enabled = false;
-        bar.Visible = pct.Visible = true; pct.Font = Fonts.Get(10f, FontStyle.Bold); At(420); cup.Still(420); Brew(true);
+        bar.Visible = pct.Visible = true; pct.Font = Fonts.Get(10f, FontStyle.Bold); At(420); cup.Still(420); Brew(true); entrance.Dispose(); entrance = null; Reveal(AllShown);
         status.Text = Loc.T("تنزيل ffmpeg (لدمج الصوت والصورة)…", "Downloading ffmpeg (joins video and audio)…");
         if (state == "done") { At(1000); cup.Still(1000); CupText(true); Done(); }
     }
@@ -15432,7 +15438,7 @@ class SetupForm : Form
         {
             cup.Location = new Point((w - cup.Width) / 2, S(194));
             cupLbl.SetBounds(S(16), cup.Bottom + S(4), w - S(32), S(32));
-            by = cupLbl.Bottom + S(2);
+            by = cupLbl.Bottom + S(10);
         }
         installBtn.Location = new Point((w - installBtn.Width) / 2, by);
         pageBtn.Location = new Point((w - pageBtn.Width) / 2, by + S(52));
@@ -15484,15 +15490,62 @@ class SetupForm : Form
     {
         brewing = on;
         cup.Visible = cupLbl.Visible = on;
+        if (entrance != null) { entrance.Dispose(); entrance = null; }
         arBtn.Visible = enBtn.Visible = browserLbl.Visible = !on;
         foreach (var pl in browserPills) pl.Visible = !on;
         CupText(false);
+        Reveal(on ? 0 : AllShown);
         Arrange();
+        if (!on) return;
+        var clock = Stopwatch.StartNew();
+        entrance = new Timer { Interval = 16 };
+        entrance.Tick += delegate
+        {
+            Reveal((int)clock.ElapsedMilliseconds);
+            if (clock.ElapsedMilliseconds >= AllShown && entrance != null) { entrance.Dispose(); entrance = null; }
+        };
+        entrance.Start();
+    }
+    // one after the other (the owner's order): the bar at once, then the words, then the glass
+    Timer entrance;
+    const int WordsAt = 500, GlassAt = 1200, Fade = 450, AllShown = GlassAt + Fade;
+    void Reveal(int ms)
+    {
+        float words = Math.Max(0f, Math.Min(1f, (ms - WordsAt) / (float)Fade));
+        Color a = Theme.Bg, b = Theme.Text;
+        cupLbl.ForeColor = Color.FromArgb(a.R + (int)((b.R - a.R) * words), a.G + (int)((b.G - a.G) * words), a.B + (int)((b.B - a.B) * words));
+        cup.Shown = (ms - GlassAt) / (float)Fade;
+    }
+    // the bar reaches its end in sight, then "Done", and a moment later the button to open HookNexa
+    void Finish()
+    {
+        At(1000);
+        if (!brewing) { Done(); return; }
+        if (entrance != null) { entrance.Dispose(); entrance = null; }
+        Reveal(AllShown);
+        status.Text = "";
+        var end = new Timer { Interval = 700 }; bool said = false;
+        end.Tick += delegate
+        {
+            if (IsDisposed) { end.Dispose(); return; }
+            if (!said) { said = true; CupText(true); end.Interval = 1100; return; }
+            end.Dispose(); Done();
+        };
+        end.Start();
+    }
+    internal bool StagesHold()
+    {
+        Reveal(300); bool ok = bar.Visible && pct.Visible && cupLbl.ForeColor.ToArgb() == Theme.Bg.ToArgb() && cup.Shown == 0;
+        Reveal(1000); ok &= cupLbl.ForeColor.ToArgb() == Theme.Text.ToArgb() && cup.Shown == 0;
+        Reveal(AllShown); ok &= cup.Shown == 1;
+        string before = cupLbl.Text; CupText(true); ok &= cupLbl.Text == Loc.T("تمّ", "Done") && before != cupLbl.Text; CupText(false); Reveal(AllShown);
+        return ok;
     }
     void CupText(bool ready)
     {
         cupLbl.Font = Fonts.Get(12f, FontStyle.Bold);
-        cupLbl.Text = ready ? Loc.T("الشاي جاهز، والبرنامج أيضًا", "The coffee's ready, and so is HookNexa") : Loc.T("خذ لك كأس شاي", "Time for a cup of coffee");
+        cupLbl.Text = ready ? Loc.T("تمّ", "Done") : Loc.T("خذ لك كأس شاي", "Time for a cup of coffee");
+        if (ready) cupLbl.ForeColor = Theme.Ok;
         cup.Coffee = Loc.Lang == 1;   // (the owner: tea for Arabic, coffee for the others)
         cup.AccessibleName = cupLbl.Text;
     }
@@ -15544,8 +15597,7 @@ class SetupForm : Form
             Ui(delegate
             {
                 if (chosen != null && chosen.Key == "firefox") Util.Change(delegate (Dictionary<string, string> st) { FirefoxAddon.Remember(st, ffGot, Program.Version); });   // on the window's thread
-                At(1000); if (brewing) CupText(true);
-                Done();
+                Finish();
             });
         }
         catch (Exception e)
