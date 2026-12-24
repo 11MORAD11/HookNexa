@@ -3,6 +3,11 @@
 All notable changes to HookNexa are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- **Setup** shows the download's percentage beside its bar, measured by size, with a glass that fills as it goes: tea in Arabic, coffee in English.
+- The window opens, changes page and opens Settings in one step, without showing itself half drawn.
+
 ## [1.0.0] - 2026-12-23
 
 First public release (Beta).

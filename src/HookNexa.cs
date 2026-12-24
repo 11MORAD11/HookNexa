@@ -5499,6 +5499,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                 {
                     sf.Show(); for (int k = 0; k < 3; k++) Application.DoEvents();
                     sf.StateForTest(state); for (int k = 0; k < 3; k++) Application.DoEvents();
+                    if (state == "installing" && !many) check(lang + ", Setup: the percentage never goes back, and starts again with a new try", sf.PercentHolds());
                     var bad = LayoutProblems(sf); bad.AddRange(sf.Cut());
                     foreach (string s in bad) Console.WriteLine("  " + lang + ", Setup: " + s);
                     check(lang + ", Setup, " + state + ", " + (many ? all.Count + " browsers" : "one browser") + ": nothing is cut off or outside the window (" + bad.Count + " problems, " + sf.ClientSize + ")", bad.Count == 0);
@@ -14884,6 +14885,275 @@ static class FirefoxAddon
     public static string AskAgainText { get { return Loc.T("اطلب الإضافة في Firefox من جديد", "Ask in Firefox again"); } }
 }
 
+// The wait while Setup downloads: tea in Arabic, coffee in English. The glass fills as the download goes on
+// (its level is the bar's own value). Drawn here, so it is sharp at every display scale.
+class HotDrink : Control
+{
+    int target; float level, t;
+    bool coffee;
+    readonly Timer anim = new Timer { Interval = 33 };   // runs only while the glass shows
+    public HotDrink()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        anim.Tick += delegate { t += 0.033f; level += (target - level) * 0.06f; Invalidate(); };
+    }
+    public bool Coffee { get { return coffee; } set { coffee = value; Invalidate(); } }
+    public int Value { get { return target; } set { target = Math.Max(0, Math.Min(1000, value)); } }   // 0..1000, like Bar
+    internal void Still(int value) { target = value; level = value; Invalidate(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); anim.Enabled = Visible; }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { anim.Dispose(); if (puffs != null) foreach (var p in puffs) p.Dispose(); puffs = null; }
+        base.Dispose(disposing);
+    }
+
+    // Everything below is in a space of 120 x 116; the glass stands on X = 60.
+    const float X = 60, Tilt = 0.2f;   // Tilt: how open the ellipses are
+    // half the glass's width at a height: { y, half width }
+    static readonly float[,] TeaShape = { { 38, 23.5f }, { 44, 22.6f }, { 52, 19.4f }, { 60, 16.4f }, { 66, 16.2f }, { 73, 18.8f }, { 81, 21.6f }, { 88, 21.6f }, { 93, 19.4f }, { 96.4f, 16 }, { 98, 12.6f } };
+    static readonly float[,] CoffeeShape = { { 38, 25 }, { 50, 25 }, { 62, 24.6f }, { 74, 23.6f }, { 84, 21.8f }, { 91, 18.8f }, { 95.4f, 16 }, { 98, 12 } };
+    float Half(float y)
+    {
+        var s = coffee ? CoffeeShape : TeaShape;
+        int n = s.GetLength(0), i = 0;
+        if (y <= s[0, 0]) return s[0, 1];
+        if (y >= s[n - 1, 0]) return s[n - 1, 1];
+        while (y > s[i + 1, 0]) i++;
+        float a = s[Math.Max(0, i - 1), 1], b = s[i, 1], c = s[i + 1, 1], d = s[Math.Min(n - 1, i + 2), 1], u = (y - s[i, 0]) / (s[i + 1, 0] - s[i, 0]);
+        return b + 0.5f * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+    }
+    // the outline between two heights, closed below by a round bottom and above by the near side of the opening
+    GraphicsPath Body(float top, float bottom, float inset)
+    {
+        const int N = 40;
+        var pts = new List<PointF>();
+        for (int i = 0; i <= N; i++) { float y = top + (bottom - top) * i / N; pts.Add(new PointF(X + Half(y) - inset, y)); }
+        Arc(pts, Half(bottom) - inset, bottom, 0, 180);
+        for (int i = N; i >= 0; i--) { float y = top + (bottom - top) * i / N; pts.Add(new PointF(X - Half(y) + inset, y)); }
+        Arc(pts, Half(top) - inset, top, 180, 0);
+        var p = new GraphicsPath(); p.AddPolygon(pts.ToArray()); return p;
+    }
+    static void Arc(List<PointF> pts, float rx, float y, int from, int to)
+    {
+        for (int i = 1; i < 24; i++) { double a = (from + (to - from) * i / 24.0) * Math.PI / 180; pts.Add(new PointF(X + rx * (float)Math.Cos(a), y + rx * Tilt * (float)Math.Sin(a))); }
+    }
+    static RectangleF Ring(float rx, float y) { return new RectangleF(X - rx, y - rx * Tilt, 2 * rx, 2 * rx * Tilt); }
+    static Color C(int a, int r, int g, int b) { return Color.FromArgb(Math.Max(0, Math.Min(255, a)), r, g, b); }
+    static LinearGradientBrush Blend(RectangleF r, float angle, float[] at, params Color[] c)
+    {
+        return new LinearGradientBrush(r, c[0], c[c.Length - 1], angle) { InterpolationColors = new ColorBlend { Colors = c, Positions = at } };
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
+        g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        float k = Math.Min(Width / 120f, Height / 116f), full = level / 1000f;
+        g.TranslateTransform((Width - 120 * k) / 2, (Height - 116 * k) / 2); g.ScaleTransform(k, k);
+        Saucer(g, full);
+        if (coffee) Ear(g);
+        Glass(g, full);
+        Steam(g, Math.Min(1f, full * 5));
+    }
+
+    void Saucer(Graphics g, float full)
+    {
+        for (int i = 0; i < 5; i++) using (var b = new SolidBrush(C(26, 0, 0, 0))) g.FillEllipse(b, 12 + i * 3, 99 + i, 96 - i * 6, 16 - i * 2);
+        using (var b = new SolidBrush(C(255, 128, 137, 156))) g.FillEllipse(b, 14, 92.6f, 92, 18.4f);   // its edge
+        using (var b = Blend(new RectangleF(13, 90, 94, 20), 0, new[] { 0f, 0.3f, 0.7f, 1f }, C(255, 196, 204, 218), C(255, 247, 249, 252), C(255, 222, 228, 238), C(255, 168, 177, 195))) g.FillEllipse(b, 14, 90.6f, 92, 18.4f);
+        Color band = coffee ? C(255, 126, 78, 46) : C(255, 212, 164, 74);
+        using (var pen = new Pen(band, 0.9f)) g.DrawEllipse(pen, 16.4f, 91.1f, 87.2f, 17.3f);
+        using (var b = Blend(new RectangleF(28, 92, 64, 16), 90, new[] { 0f, 1f }, C(255, 176, 185, 202), C(255, 238, 241, 247))) g.FillEllipse(b, 29, 93.4f, 62, 12.4f);
+        // light that came through the drink, and the glass's own shadow
+        for (int i = 0; i < 6; i++)
+            using (var b = new SolidBrush(coffee ? C((int)(12 * Math.Min(1, full * 3)), 96, 48, 20) : C((int)(34 * Math.Min(1, full * 3)), 240, 120, 30))) g.FillEllipse(b, 38 + i * 2.6f, 95 + i * 0.6f, 47 - i * 5, 10.6f - i * 1.1f);
+        using (var b = new SolidBrush(C(70, 40, 46, 62))) g.FillEllipse(b, 45, 97, 30, 6.4f);
+        if (coffee) { Bean(g, 27, 101.6f, -24); Bean(g, 34.5f, 104.8f, 18); }
+        else { Sugar(g, 24.5f, 97.4f, 6.4f); Sugar(g, 32, 101, 6.4f); }
+    }
+    static void Sugar(Graphics g, float x, float y, float s)
+    {
+        float h = s * 0.42f;
+        var top = new[] { new PointF(x, y - s * 0.6f), new PointF(x + s * 0.62f, y - s * 0.6f - h * 0.6f), new PointF(x + s * 1.24f, y - s * 0.6f), new PointF(x + s * 0.62f, y - s * 0.6f + h * 0.6f) };
+        using (var b = new SolidBrush(C(60, 40, 46, 62))) g.FillEllipse(b, x - 0.5f, y - 1, s * 1.5f, h * 1.3f);
+        using (var b = new SolidBrush(C(255, 214, 219, 229))) g.FillPolygon(b, new[] { top[0], top[3], new PointF(top[3].X, top[3].Y + s * 0.62f), new PointF(x, y) });
+        using (var b = new SolidBrush(C(255, 187, 194, 208))) g.FillPolygon(b, new[] { top[3], top[2], new PointF(top[2].X, y), new PointF(top[3].X, top[3].Y + s * 0.62f) });
+        using (var b = new SolidBrush(Color.White)) g.FillPolygon(b, top);
+    }
+    static void Bean(Graphics g, float x, float y, float turn)
+    {
+        var keep = g.Save(); g.TranslateTransform(x, y); g.RotateTransform(turn);
+        using (var b = new SolidBrush(C(70, 40, 46, 62))) g.FillEllipse(b, -4, -1.6f, 8.6f, 5);
+        using (var b = Blend(new RectangleF(-4.5f, -3, 9, 6), 90, new[] { 0f, 1f }, C(255, 134, 80, 46), C(255, 62, 32, 18))) g.FillEllipse(b, -4, -2.6f, 8, 5.2f);
+        using (var pen = new Pen(C(255, 44, 22, 12), 0.8f)) g.DrawBezier(pen, -3.6f, 0.3f, -1.4f, -1.5f, 1.2f, 1.5f, 3.6f, -0.3f);
+        g.Restore(keep);
+    }
+
+    void Ear(Graphics g)   // the handle
+    {
+        using (var p = new GraphicsPath())
+        {
+            p.AddBezier(X + 24.6f, 51, X + 45, 49, X + 45, 79, X + 22.4f, 80);
+            using (var pen = new Pen(C(215, 205, 214, 230), 6.2f)) g.DrawPath(pen, p);
+            using (var pen = new Pen(C(255, 40, 46, 62), 4.6f)) g.DrawPath(pen, p);
+            using (var pen = new Pen(C(70, 220, 228, 242), 2f)) g.DrawPath(pen, p);
+        }
+        using (var pen = new Pen(C(200, 255, 255, 255), 1f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawBezier(pen, X + 32, 51.8f, X + 38.4f, 54, X + 40.4f, 60, X + 39, 67);
+    }
+
+    void Glass(Graphics g, float full)
+    {
+        const float Top = 38, Foot = 98, Floor = 92;
+        var wide = new RectangleF(X - 27, 30, 54, 76);
+        // the far side of the opening, and the empty glass
+        using (var p = Body(Top, Foot, 0))
+        using (var b = Blend(wide, 0, new[] { 0f, 0.16f, 0.5f, 0.84f, 1f }, C(96, 200, 212, 232), C(40, 190, 202, 224), C(18, 190, 202, 224), C(40, 190, 202, 224), C(96, 200, 212, 232))) g.FillPath(b, p);
+        using (var b = new SolidBrush(C(34, 210, 220, 238))) g.FillEllipse(b, Ring(Half(Top), Top));
+        // the foot: a lens of thick glass
+        using (var p = Body(Floor, Foot, 0.4f))
+        using (var b = Blend(new RectangleF(X - 24, Floor - 6, 48, 18), 90, new[] { 0f, 0.55f, 1f }, C(60, 230, 236, 246), C(150, 226, 233, 246), C(90, 160, 172, 196))) g.FillPath(b, p);
+        if (full > 0.002f) Drink(g, Floor - 0.6f - full * (Floor - 0.6f - 47), Floor, wide, full);
+        // reflections: a window on the left, a thin line on the right
+        Streak(g, -0.76f, 43, 88, 3.2f, 120); Streak(g, -0.56f, 45, 60, 1.1f, 90); Streak(g, 0.84f, 46, 86, 1.2f, 110);
+        // the walls and the lip
+        using (var left = new GraphicsPath()) using (var right = new GraphicsPath())
+        {
+            var l = new PointF[31]; var r = new PointF[31];
+            for (int i = 0; i <= 30; i++) { float y = Top + (Foot - Top) * i / 30f, h = Half(y); l[i] = new PointF(X - h, y); r[i] = new PointF(X + h, y); }
+            left.AddCurve(l); right.AddCurve(r);
+            using (var pen = new Pen(C(190, 226, 234, 247), 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawPath(pen, left); g.DrawPath(pen, right); g.DrawArc(pen, Ring(Half(Foot), Foot), 0, 180); }
+        }
+        var lip = Ring(Half(Top), Top);
+        if (coffee)
+        {
+            using (var pen = new Pen(C(130, 214, 224, 240), 1f)) g.DrawArc(pen, lip, 180, 180);
+            using (var pen = new Pen(C(245, 246, 249, 255), 1.5f)) g.DrawArc(pen, lip, 0, 180);
+        }
+        else
+        {   // a gold lip
+            using (var pen = new Pen(C(255, 176, 128, 48), 1.3f)) g.DrawArc(pen, lip, 180, 180);
+            using (var b = Blend(new RectangleF(lip.X - 1, lip.Y - 1, lip.Width + 2, lip.Height + 2), 0, new[] { 0f, 0.25f, 0.45f, 0.8f, 1f }, C(255, 186, 134, 50), C(255, 255, 233, 170), C(255, 222, 172, 84), C(255, 204, 152, 62), C(255, 240, 202, 120)))
+            using (var pen = new Pen(b, 2f)) g.DrawArc(pen, lip, 0, 180);
+        }
+    }
+    // a soft vertical reflection that follows the wall; side: -1 the left wall, 1 the right one
+    void Streak(Graphics g, float side, float from, float to, float width, int alpha)
+    {
+        const int N = 26;
+        var pts = new PointF[2 * N + 2];
+        for (int i = 0; i <= N; i++)
+        {
+            float u = i / (float)N, y = from + (to - from) * u, x = X + side * Half(y), w = width * (float)Math.Sin(Math.PI * (0.06 + 0.88 * u)) / 2;
+            pts[i] = new PointF(x - w, y); pts[2 * N + 1 - i] = new PointF(x + w, y);
+        }
+        using (var b = Blend(new RectangleF(0, from - 1, 120, to - from + 2), 90, new[] { 0f, 0.3f, 1f }, C(alpha, 255, 255, 255), C(alpha * 3 / 4, 255, 255, 255), C(alpha / 6, 255, 255, 255))) g.FillPolygon(b, pts);
+    }
+
+    void Drink(Graphics g, float y, float floor, RectangleF wide, float full)
+    {
+        var at = new[] { 0f, 0.2f, 0.42f, 0.62f, 0.84f, 1f };
+        float rx = Half(y) - 1.5f;
+        using (var p = Body(y, floor, 1.5f))
+        {
+            using (var b = coffee ? Blend(wide, 0, at, C(255, 26, 12, 7), C(255, 56, 28, 15), C(255, 96, 52, 28), C(255, 74, 38, 20), C(255, 42, 20, 11), C(255, 22, 10, 6))
+                                  : Blend(wide, 0, at, C(255, 104, 26, 6), C(255, 170, 54, 12), C(255, 236, 122, 34), C(255, 214, 92, 22), C(255, 150, 42, 10), C(255, 96, 22, 6))) g.FillPath(b, p);
+            // deeper towards the top, glowing just above the foot
+            using (var b = Blend(wide, 90, new[] { 0f, 0.35f, 0.72f, 1f }, coffee ? C(120, 18, 8, 4) : C(120, 88, 20, 4), coffee ? C(70, 24, 10, 5) : C(60, 110, 28, 6), C(0, 120, 40, 10), coffee ? C(80, 158, 92, 48) : C(130, 255, 176, 72))) g.FillPath(b, p);
+            if (coffee)
+            {   // crema, fading into the coffee
+                float deep = Math.Min(8f, full * 40);
+                float end = Math.Min(floor, y + deep + 7);
+                using (var foam = Body(y, end, 1.5f))
+                using (var b = Blend(new RectangleF(X - 30, y - 1, 60, end - y + 8), 90, new[] { 0f, 0.6f, 0.86f, 1f }, C(255, 214, 160, 100), C(235, 176, 112, 60), C(0, 96, 52, 28), C(0, 96, 52, 28))) g.FillPath(b, foam);
+            }
+        }
+        var top = Ring(rx, y);
+        using (var b = coffee ? Blend(new RectangleF(top.X - 1, top.Y - 1, top.Width + 2, top.Height + 2), 0, new[] { 0f, 0.4f, 1f }, C(255, 186, 124, 70), C(255, 232, 184, 126), C(255, 178, 116, 64))
+                              : Blend(new RectangleF(top.X - 1, top.Y - 1, top.Width + 2, top.Height + 2), 0, new[] { 0f, 0.4f, 1f }, C(255, 176, 62, 14), C(255, 240, 142, 54), C(255, 168, 56, 12))) g.FillEllipse(b, top);
+        // small rings going out over the surface
+        for (int n = 0; n < 2; n++)
+        {
+            float u = (t * 0.45f + n * 0.5f) % 1f, s = 0.15f + 0.8f * u;
+            using (var pen = new Pen(C((int)(70 * (1 - u) * Math.Min(1, full * 4)), 255, 240, 214), 0.6f)) g.DrawEllipse(pen, X - rx * s, y - rx * Tilt * s, 2 * rx * s, 2 * rx * Tilt * s);
+        }
+        if (coffee) Milk(g, y, rx); else Mint(g, y, rx);
+        using (var pen = new Pen(coffee ? C(210, 246, 212, 164) : C(200, 255, 198, 122), 0.8f)) g.DrawArc(pen, top, 8, 164);
+    }
+    // a heart of milk, as a barista pours it
+    void Milk(Graphics g, float y, float rx)
+    {
+        var keep = g.Save(); g.TranslateTransform(X, y); g.ScaleTransform(rx / 24f, rx / 24f * Tilt); g.RotateTransform(4 * (float)Math.Sin(t * 0.7));
+        foreach (float s in new[] { 1f, 0.66f, 0.36f })
+            using (var p = new GraphicsPath())
+            {
+                p.AddBezier(0, 17 * s, -8 * s, 11 * s, -17 * s, 3 * s, -15 * s, -7 * s); p.AddBezier(-15 * s, -7 * s, -13 * s, -16 * s, -3 * s, -16 * s, 0, -8 * s);
+                p.AddBezier(0, -8 * s, 3 * s, -16 * s, 13 * s, -16 * s, 15 * s, -7 * s); p.AddBezier(15 * s, -7 * s, 17 * s, 3 * s, 8 * s, 11 * s, 0, 17 * s); p.CloseFigure();
+                using (var b = new SolidBrush(s == 0.66f ? C(255, 222, 172, 116) : C(255, 255, 246, 230))) g.FillPath(b, p);
+            }
+        g.Restore(keep);
+    }
+    // a sprig of mint, floating
+    void Mint(Graphics g, float y, float rx)
+    {
+        float bob = 0.35f * (float)Math.Sin(t * 1.7), sway = 3 * (float)Math.Sin(t * 0.9), s = Math.Min(1f, rx / 20f);
+        var keep = g.Save(); g.TranslateTransform(X + 2.5f, y - 0.6f + bob); g.ScaleTransform(s, s);
+        using (var b = new SolidBrush(C(80, 70, 16, 2))) g.FillEllipse(b, -12, -0.6f, 24, 4.4f);
+        Leaf(g, 0, 0, 168 + sway, 12.5f, false); Leaf(g, 0, 0, 12 - sway, 12, true);
+        Leaf(g, 0, 0, 214 + sway, 9.5f, true); Leaf(g, 0, 0, -38 - sway, 9.5f, false); Leaf(g, -0.4f, -0.4f, 262 + sway, 7.5f, true);
+        g.Restore(keep);
+    }
+    static void Leaf(Graphics g, float x, float y, float turn, float len, bool light)
+    {
+        var keep = g.Save(); g.TranslateTransform(x, y); g.RotateTransform(turn);
+        float w = len * 0.3f;
+        using (var p = new GraphicsPath())
+        {
+            p.AddBezier(0, 0, len * 0.22f, -w * 1.25f, len * 0.72f, -w * 1.1f, len, 0); p.AddBezier(len, 0, len * 0.72f, w * 1.1f, len * 0.22f, w * 1.25f, 0, 0);
+            using (var b = Blend(new RectangleF(-1, -w * 1.3f, len + 2, w * 2.6f), 90, new[] { 0f, 0.49f, 0.51f, 1f }, light ? C(255, 128, 232, 160) : C(255, 84, 196, 122), light ? C(255, 70, 190, 112) : C(255, 46, 150, 86), light ? C(255, 52, 164, 94) : C(255, 34, 126, 70), light ? C(255, 36, 134, 74) : C(255, 22, 98, 54))) g.FillPath(b, p);
+        }
+        using (var pen = new Pen(C(170, 206, 255, 222), 0.4f))
+        {
+            g.DrawLine(pen, 0.4f, 0, len * 0.92f, 0);
+            for (int i = 1; i < 4; i++) { float at = len * (0.12f + 0.2f * i); g.DrawLine(pen, at, 0, at + len * 0.12f, -w * 0.55f); g.DrawLine(pen, at, 0, at + len * 0.12f, w * 0.55f); }
+        }
+        g.Restore(keep);
+    }
+
+    // steam: soft puffs along three slow curls (the puffs are made once, one for each strength)
+    Bitmap[] puffs;
+    void Steam(Graphics g, float hot)
+    {
+        if (hot <= 0) return;
+        if (puffs == null)
+        {
+            puffs = new Bitmap[12];
+            for (int n = 0; n < puffs.Length; n++)
+            {
+                puffs[n] = new Bitmap(24, 24, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                for (int px = 0; px < 24; px++) for (int py = 0; py < 24; py++)
+                {
+                    double d = Math.Sqrt((px - 11.5) * (px - 11.5) + (py - 11.5) * (py - 11.5)) / 11.5;
+                    puffs[n].SetPixel(px, py, C(d >= 1 ? 0 : (int)((n + 1) * 5 * (1 - d * d) * (1 - d * d)), 232, 238, 248));
+                }
+            }
+        }
+        g.PixelOffsetMode = PixelOffsetMode.Half; g.InterpolationMode = InterpolationMode.Bilinear;
+        for (int n = 0; n < 3; n++)
+        {
+            float x0 = X - 11 + n * 11, high = 33 + 3 * (float)Math.Sin(t * 0.6 + n * 2.1);
+            for (int i = 0; i < 44; i++)
+            {
+                float up = i / 43f, y = 40 - up * high;
+                float x = x0 + (float)(Math.Sin(t * 1.5 - up * 4.6 + n * 2.2) * (0.8 + 4.2 * up) + Math.Sin(t * 0.7 + up * 2.4 + n) * 1.6 * up);
+                float r = 1.6f + 3.4f * up;
+                int a = (int)Math.Round(puffs.Length * hot * Math.Pow(Math.Sin(Math.PI * Math.Min(1, 0.04 + 0.96 * up)), 0.8) * (1 - 0.45 * up)) - 1;
+                if (a >= 0) g.DrawImage(puffs[Math.Min(a, puffs.Length - 1)], x - r, y - r, 2 * r, 2 * r);
+            }
+        }
+    }
+}
+
 class SetupForm : Form
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
@@ -14894,6 +15164,8 @@ class SetupForm : Form
     Browser chosen;
     Bar bar;
     LogoBox logo;
+    HotDrink cup; Label cupLbl, pct;
+    bool brewing;   // the engines are on their way: the glass takes the place of the choices already made
     internal const int LogoPx = 96;
     GuideForm guide;
     bool working;
@@ -14933,6 +15205,9 @@ class SetupForm : Form
         installBtn = new Pill("") { Selected = true, AutoSize = false, Size = new Size(S(220), S(44)) };
         installBtn.Click += delegate { OnInstall(); };
         bar = new Bar { Height = S(6), Visible = false };
+        pct = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Text, UseMnemonic = false, Visible = false };
+        cup = new HotDrink { Visible = false, Size = new Size(S(176), S(170)) };
+        cupLbl = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Text, Visible = false };
         status = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted };
         browserLbl = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Theme.Muted };
         chosen = Pick(browsers);
@@ -14952,7 +15227,7 @@ class SetupForm : Form
             else ShowGuide();
         };
         ProbeFirefox();
-        Controls.AddRange(new Control[] { logo, title, tagline, arBtn, enBtn, browserLbl, installBtn, pageBtn, bar, status });
+        Controls.AddRange(new Control[] { logo, title, tagline, arBtn, enBtn, browserLbl, installBtn, pageBtn, bar, pct, cup, cupLbl, status });
         Controls.AddRange(browserPills.ToArray());
         Layout += delegate { Arrange(); };
         Refresh2();
@@ -15044,9 +15319,18 @@ class SetupForm : Form
         if (Array.IndexOf(States, state) > 2) { Failed(state == "other" ? new Exception("x") : (Exception)new EngineTrouble(state, "gallery-dl.exe", "test")); return; }
         installBtn.Visible = false; arBtn.Enabled = enBtn.Enabled = false;
         foreach (var p in browserPills) p.Enabled = false;
-        bar.Visible = true; bar.Value = 420;
+        bar.Visible = pct.Visible = true; pct.Font = Fonts.Get(10f, FontStyle.Bold); At(420); cup.Still(420); Brew(true);
         status.Text = Loc.T("تنزيل ffmpeg (لدمج الصوت والصورة)…", "Downloading ffmpeg (joins video and audio)…");
-        if (state == "done") Done();
+        if (state == "done") { At(1000); cup.Still(1000); CupText(true); Done(); }
+    }
+    internal bool PercentHolds()
+    {
+        At(500); At(300); bool held = bar.Value == 500 && cup.Value == 500 && pct.Text.Contains("50%");
+        Part(Slice(1, 4), Slice(2, 4), 1, 2); held &= bar.Value == 500;   // an engine smaller than what is already shown
+        At(999); held &= pct.Text.Contains("99%");
+        Fresh(); held &= bar.Value == 0 && cup.Value == 0 && pct.Text.Contains("0%") && !pct.Text.Contains("99");
+        At(420); cup.Still(420);
+        return held && Slice(0, 200) == 20 && Slice(200, 200) == 950 && Slice(0, 0) == 20;
     }
     // what is cut off or falls outside, with one browser or with all of them (their buttons take more rows)
     internal List<string> Cut()
@@ -15144,9 +15428,18 @@ class SetupForm : Form
             rowStart += n; y += S(42);
         }
         int by = Math.Max(S(324), y + S(12));
+        if (brewing)
+        {
+            cup.Location = new Point((w - cup.Width) / 2, S(194));
+            cupLbl.SetBounds(S(16), cup.Bottom + S(4), w - S(32), S(32));
+            by = cupLbl.Bottom + S(2);
+        }
         installBtn.Location = new Point((w - installBtn.Width) / 2, by);
         pageBtn.Location = new Point((w - pageBtn.Width) / 2, by + S(52));
-        bar.SetBounds(S(40), by + S(19), w - S(80), S(6));
+        // the percentage stands where the bar is heading: on its right, on its left in Arabic
+        int pw = S(52);
+        bar.SetBounds(S(40) + (Loc.Rtl ? pw : 0), by + S(19), w - S(80) - pw, S(6));
+        pct.SetBounds(Loc.Rtl ? S(36) : bar.Right + S(4), by + S(10), pw, S(24));
         int sh = S(pageBtn.Visible ? 104 : 60);
         try { sh = Math.Max(sh, TextRenderer.MeasureText(status.Text, status.Font, new Size(w - S(32), 0), TextFormatFlags.WordBreak).Height + S(6)); } catch { }
         status.SetBounds(S(16), by + S(54) + (pageBtn.Visible ? S(44) : 0), w - S(32), sh);
@@ -15164,7 +15457,7 @@ class SetupForm : Form
         installBtn.Visible = false; arBtn.Enabled = enBtn.Enabled = false;
         foreach (var pl in browserPills) pl.Enabled = false;
         if (chosen != null) Util.Set("browser", chosen.Key);
-        bar.Visible = true; bar.Value = 0;
+        bar.Visible = pct.Visible = true; pct.Font = Fonts.Get(10f, FontStyle.Bold); Fresh();
         string lang = Loc.Lang == 1 ? "en" : "ar";
         var th = new System.Threading.Thread(delegate () { Work(lang); });
         th.IsBackground = true;
@@ -15175,8 +15468,36 @@ class SetupForm : Form
     void Part(int from, int to, long done, long total)
     {
         int v = total > 0 ? from + (int)((to - from) * Math.Min(1.0, (double)done / total)) : from;
-        Ui(delegate { bar.Value = v; });
+        Ui(delegate { At(v); });
     }
+    int shownPct = -1;
+    void Fresh() { bar.Reset(); cup.Still(0); shownPct = -1; At(0); }
+    void At(int v)   // 0..1000: the bar, its percentage and the glass say the same, and never go back
+    {
+        v = Math.Max(bar.Value, v);
+        bar.Value = v; cup.Value = v;
+        if (v / 10 == shownPct) return;
+        shownPct = v / 10; pct.Text = Bidi.Ltr(shownPct + "%");
+    }
+    // Setup has something to download: what was chosen makes room for the drink
+    void Brew(bool on)
+    {
+        brewing = on;
+        cup.Visible = cupLbl.Visible = on;
+        arBtn.Visible = enBtn.Visible = browserLbl.Visible = !on;
+        foreach (var pl in browserPills) pl.Visible = !on;
+        CupText(false);
+        Arrange();
+    }
+    void CupText(bool ready)
+    {
+        cupLbl.Font = Fonts.Get(12f, FontStyle.Bold);
+        cupLbl.Text = ready ? Loc.T("الشاي جاهز، والبرنامج أيضًا", "The coffee's ready, and so is HookNexa") : Loc.T("خذ لك كأس شاي", "Time for a cup of coffee");
+        cup.Coffee = Loc.Lang == 1;   // (the owner: tea for Arabic, coffee for the others)
+        cup.AccessibleName = cupLbl.Text;
+    }
+
+    internal static int Slice(long done, long all) { return all <= 0 ? 20 : 20 + (int)(930 * Math.Min(1.0, (double)done / all)); }
 
     void Work(string lang)
     {
@@ -15190,16 +15511,18 @@ class SetupForm : Form
             Directory.CreateDirectory(engine);
             Pins.SweepParts(engine, false);   // what an earlier try left of these very files is continued
             File.Copy(Application.ExecutablePath, Setup.Exe, true);
-            Part(0, 0, 0, 0); Ui(delegate { bar.Value = 30; });
+            Part(20, 20, 0, 0);
 
             // the pinned engines: what is missing or isn't exactly the pinned release is (re)placed; FFmpeg and yt-dlp are
             // needed, Deno (YouTube) and gallery-dl (photos, stories) are fetched again later if they fail here
-            foreach (var pe in Pins.All)
+            var todo = new List<Pins.Entry>(); long all = 0, had = 0;
+            foreach (var pe in Pins.All) if (Pins.Stale(engine, true, new[] { pe }).Count > 0) { todo.Add(pe); all += pe.Bytes; }
+            if (todo.Count > 0) Ui(delegate { Brew(true); });
+            foreach (var pe in todo)
             {
-                if (Pins.Stale(engine, true, new[] { pe }).Count == 0) continue;
                 bool needed = pe.Name == "yt-dlp.exe" || pe.Name.StartsWith("ffmpeg");
-                int a = pe.Name == "yt-dlp.exe" ? 30 : pe.Name.StartsWith("ffmpeg") ? 180 : pe.Name.StartsWith("deno") ? 620 : 780;
-                int b = pe.Name == "yt-dlp.exe" ? 180 : pe.Name.StartsWith("ffmpeg") ? 620 : pe.Name.StartsWith("deno") ? 780 : 840;
+                int a = Slice(had, all), b = Slice(had + pe.Bytes, all);   // by size, so the percentage tells the truth
+                had += pe.Bytes;
                 if (pe.Name == "yt-dlp.exe") Say("تنزيل محرّك الفيديو (yt-dlp)…", "Downloading the video engine (yt-dlp)…");
                 else if (pe.Name.StartsWith("ffmpeg")) Say("تنزيل ffmpeg (لدمج الصوت والصورة)…", "Downloading ffmpeg (joins video and audio)…");
                 else if (pe.Name.StartsWith("deno")) Say("تنزيل deno (يحتاج إليه يوتيوب)…", "Downloading deno (needed by YouTube)…");
@@ -15209,7 +15532,7 @@ class SetupForm : Form
             }
 
             Say("ربط HookNexa بـ Windows والمتصفح…", "Connecting HookNexa to Windows and your browser…");
-            Ui(delegate { bar.Value = 950; });
+            Part(950, 950, 0, 0);
             Setup.Integrate(lang);
             if (chosen != null && chosen.Key == "firefox")
             {   // the Mozilla-signed add-on of this version (Firefox itself keeps it updated afterwards)
@@ -15221,7 +15544,8 @@ class SetupForm : Form
             Ui(delegate
             {
                 if (chosen != null && chosen.Key == "firefox") Util.Change(delegate (Dictionary<string, string> st) { FirefoxAddon.Remember(st, ffGot, Program.Version); });   // on the window's thread
-                bar.Value = 1000; Done();
+                At(1000); if (brewing) CupText(true);
+                Done();
             });
         }
         catch (Exception e)
@@ -15242,6 +15566,7 @@ class SetupForm : Form
     internal void Failed(Exception e)
     {
         failure = e;
+        Brew(false); pct.Visible = false;
         installBtn.Visible = true; arBtn.Enabled = enBtn.Enabled = true;
         for (int i = 0; i < browsers.Count; i++) browserPills[i].Enabled = browsers[i].Supported;
         bar.Visible = false;
@@ -15253,7 +15578,7 @@ class SetupForm : Form
     void Done()
     {
         failure = null;
-        bar.Visible = false;
+        bar.Visible = pct.Visible = false;
         installBtn.Text = Loc.T("فتح HookNexa", "Open HookNexa");
         installBtn.Visible = true;
         installBtn.Click += delegate
