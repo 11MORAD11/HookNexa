@@ -4118,7 +4118,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     string DoneListPath { get { return Path.Combine(jobDir ?? Path.GetTempPath(), "done.txt"); } }
     LinkLabel folderLink;
     Timer undoTimer;
-    LinkLabel discardLink;
+    LinkLabel discardLink, pauseLink;
+    TableLayoutPanel pausedRow; Label pausedText;   // a paused download while another one has the status line
     int errors;
     string lastError = "";
     readonly StringBuilder log = new StringBuilder();
@@ -4184,6 +4185,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         { "ask", true },           // a question that has no answer yet
         { "needcookies", true },   // the browser is asked for its sign-in; that ends by itself (cookieWait, handoffAsks)
         { "cancelled", false },    // only Undo's 5 seconds hold it (UndoPending)
+        { "paused", false },       // the end for now: its pieces and its place in jobs.json stay, Continue works after a restart too
         { "done", false }, { "error", false },   // the end; after an error the copy stays 10 minutes for Resume (ExitWhenIdle)
         { "lost", false }          // the host's word for a HookNexa that has gone
     };
@@ -4318,7 +4320,11 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             else if (urlBox.Text.Length > 0 && start == "list") { forcePlaylist = 1; StartDownload(false, "video"); }
             else if (urlBox.Text.Length > 0 && (start == "video" || start == "audio" || start == "image" || start == "gif")) StartDownload(start == "audio", start);
             else if (start == null && sessionDir != null && urlBox.Text.Length > 0) ApplyJob(new Job { Url = Util.CleanUrls(urlBox.Text), Here = true });   // Explorer: the copied link here
-            else if (unfinished.Count > 0 && !hiddenMode) OfferUnfinished(unfinished[unfinished.Count - 1]);
+            else if (unfinished.Count > 0 && !hiddenMode)
+            {
+                for (int i = 0; i < unfinished.Count - 1; i++) paused.Add(new PausedJob { Id = unfinished[i].Id, Title = unfinished[i].Url });   // the others are offered below it
+                OfferUnfinished(unfinished[unfinished.Count - 1]);
+            }
             else if (!GuideOnStart) UI(SuggestExtension);
             jobAsked = 0;
         };
@@ -4419,7 +4425,14 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         }
         else if ((!named || id == jobStart) && MediaRuns) Cancel();
         else if ((!named || id == jobStart) && Waiting) { StopRetry(); discardLink.Visible = false; AfterCancel(); }
+        else if (named && Jobs.FindCard(id) != null) DropPaused(Jobs.FindCard(id).Id);   // a paused one, also from before a restart
         else Log("card: cancel for a download that isn't running, ignored");
+    }
+    void PauseFromCard(string want)
+    {
+        long id; bool named = long.TryParse(want, NumberStyles.None, CultureInfo.InvariantCulture, out id);
+        if ((!named || id == jobStart) && !CardIsFile && CanPause) Pause();
+        else Log("card: pause for a download that can't be paused now, ignored");
     }
     // Resume on a page card: the unfinished download it names (jobs.json keeps the card's number), also after a restart.
     void ResumeFromCard(string want)
@@ -4472,6 +4485,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (f[5] == "undo" && !ForThisJob(f[6], jobStart, 0)) { Log("card: undo for another download, ignored"); return; }
         if (f[5] == "cookies") { CookiesArrived(f); return; }
         if (f[5] == "cancel") { CancelFromCard(f[6]); return; }
+        if (f[5] == "pause") { PauseFromCard(f[6]); return; }
         if (f[5] == "undo") { Undo(); return; }
         if (f[5] == "resume") { ResumeFromCard(f[6]); return; }
         if (f[2] == "resume" || f[2].StartsWith("resume:")) { ResumeFromCard(f[2].Substring(Math.Min(7, f[2].Length))); return; }
@@ -4748,7 +4762,10 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         folderLink.Visible = false;
         updateLink = MakeLink(Loc.T("تحديث جديد متاح", "Update available"), delegate { OpenUrl(Program.Repo + "/releases/latest"); });
         updateLink.Visible = false;
-        stRow.ColumnCount = 7;
+        pauseLink = MakeLink(Loc.T("إيقاف مؤقت", "Pause"), delegate { Pause(); });
+        pauseLink.Visible = false;
+        stRow.ColumnCount = 8;
+        stRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         stRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         stRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         stRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -4757,13 +4774,24 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         status.SizeChanged += delegate { FitStatus(); };
         status.TextChanged += delegate { FitStatus(); };
         stRow.Controls.Add(updateLink, 1, 0);
-        stRow.Controls.Add(actionLink, 2, 0);
-        stRow.Controls.Add(folderLink, 3, 0);
-        stRow.Controls.Add(discardLink, 4, 0);
-        stRow.Controls.Add(reportLink, 5, 0);
-        stRow.Controls.Add(detailsLink, 6, 0);
+        stRow.Controls.Add(pauseLink, 2, 0);
+        stRow.Controls.Add(actionLink, 3, 0);
+        stRow.Controls.Add(folderLink, 4, 0);
+        stRow.Controls.Add(discardLink, 5, 0);
+        stRow.Controls.Add(reportLink, 6, 0);
+        stRow.Controls.Add(detailsLink, 7, 0);
         AddRestartLink(stRow);   // [tray]
         root.Controls.Add(stRow);
+
+        pausedRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = new Padding(0), Visible = false };
+        pausedRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pausedRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pausedRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pausedText = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Theme.Muted, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0) };
+        pausedRow.Controls.Add(pausedText, 0, 0);
+        pausedRow.Controls.Add(MakeLink(Loc.T("متابعة", "Continue"), delegate { var p = ShownPaused(); if (p != null) ContinuePaused(p); }), 1, 0);
+        pausedRow.Controls.Add(MakeLink(Loc.T("حذف", "Delete"), delegate { var p = ShownPaused(); if (p != null) DropPaused(p.Id); }), 2, 0);
+        root.Controls.Add(pausedRow);
 
         // ---- settings card (rounded). Its height is set from its contents (see FitSettings):
         // WinForms otherwise reserves space as if every wrapping row were one item per line.
@@ -5188,6 +5216,31 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                 bool five = actionLink.Visible && linkAction == "undo" && actionLink.Text.Contains("(5)");
                 undoTimer.Stop(); pendingDiscard = wasPd; actionLink.Visible = false; linkAction = ""; SetStatus("", Theme.Muted);
                 check("after Cancel, Undo counts down its 5 seconds on the link", five && undoTimer.Interval == 1000);
+            }
+            {   // Pause: the pieces, the place in jobs.json and Continue stay; another download leaves it in the row below; Delete removes it
+                string wJob = jobId, wDir = jobDir, wMode = runMode, wTitle = jobTitle, wSec = jobSection; long wStart = jobStart; Process wProc = proc;
+                string dest = Path.Combine(Path.GetTempPath(), "hooknexa-pause-" + Guid.NewGuid().ToString("N").Substring(0, 8)); Directory.CreateDirectory(dest);
+                string pid = Jobs.NewId(); string pdir = Jobs.Prepare(dest, pid); File.WriteAllText(Path.Combine(pdir, "clip.mp4.part"), "part");
+                Jobs.Put(pid, "https://example.com/v", "video", dest, null, false, null, 1766300000777);
+                jobId = pid; jobDir = pdir; jobStart = 1766300000777; jobTitle = "Clip one"; jobSection = null;
+                proc = new Process(); runMode = "download"; finishing = false; ShowPause(CanPause);
+                bool offered = CanPause && pauseLink.Visible;
+                jobSection = "1-2"; bool part = !CanPause; jobSection = null; finishing = true; part &= !CanPause; finishing = false; runMode = "compress"; part &= !CanPause;
+                runMode = "pause"; pausedMode = "download"; OnExited();
+                string card = File.Exists(ProgressPath) ? File.ReadAllText(ProgressPath) : "";
+                bool kept = File.Exists(Path.Combine(pdir, "clip.mp4.part")) && Jobs.Find(pid) != null && !Busy && !pauseLink.Visible && linkAction == "resume" && actionLink.Text == Loc.T("متابعة", "Continue") && discardLink.Visible
+                            && card.Contains("\"state\":\"paused\"") && card.Contains("1766300000777") && !pausedRow.Visible;
+                check("Pause is offered while a video or a post downloads (" + offered + "), not for a part, the finishing or a compression (" + part + ")", offered && part);
+                check("Pause keeps the pieces and the place in the list, says so on the page card and offers Continue and Delete (" + kept + ")", kept);
+                jobId = Jobs.NewId(); ShowPaused();
+                bool row = pausedRow.Visible && pausedText.Text.Contains("Clip one") && ShownPaused().Id == pid;
+                fetching = true; ContinuePaused(ShownPaused()); bool waits = queue.Count == 1 && queue[0].ResumeId == pid; fetching = false;
+                CancelFromCard("1766300000777"); bool gone = Jobs.Find(pid) == null && !pausedRow.Visible && queue.Count == 0;
+                for (int k9 = 0; k9 < 40 && Directory.Exists(pdir); k9++) System.Threading.Thread.Sleep(100);
+                check("a paused download stays in its own row while another one runs (" + row + "), waits its turn after Continue (" + waits + ") and goes with Cancel on its card (" + gone + ")", row && waits && gone && !Directory.Exists(pdir));
+                jobId = wJob; jobDir = wDir; runMode = wMode; jobTitle = wTitle; jobSection = wSec; jobStart = wStart; proc = wProc;
+                discardLink.Visible = false; actionLink.Visible = false; linkAction = ""; bar.Reset(); SetStatus("", Theme.Muted); ShowPaused();
+                try { Directory.Delete(dest, true); } catch { }
             }
             check("'Details' shows only when there is something in it (" + log.Length + " characters)", detailsLink.Visible == (log.Length > 0));
             {
@@ -9302,10 +9355,12 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             ShowLink("cancel", Loc.T("إلغاء", "Cancel"));
             discardLink.Visible = false;
             folderLink.Visible = false;
+            finishing = false;
         }
         else
         {
             bar.Marquee = false; bar.Active = false;
+            ShowPause(false);
             if (linkAction == "cancel") { actionLink.Visible = false; linkAction = ""; }   // nothing left to cancel
         }
     }
@@ -9352,6 +9407,27 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     {
         if (runMode == "compress") { CompressLine(line); return; }
         if (runMode == "tool") { ToolLine(line); return; }
+        ReadLine(line);
+        ShowPause(CanPause);
+        if (Path.DirectorySeparatorChar == '/') TestPause();
+    }
+
+    // tests/pause_test.py (mono only, where no second copy can reach this one): HOOKNEXA_PAUSE_AT="30" presses Pause at 30 %, "30,3" also Continue 3 s later
+    bool testPaused;
+    void TestPause()
+    {
+        string v = Environment.GetEnvironmentVariable("HOOKNEXA_PAUSE_AT"); int at, secs;
+        if (testPaused || string.IsNullOrEmpty(v) || !int.TryParse(v.Split(',')[0], out at) || !CanPause || bar.Marquee || bar.Value < at * 10) return;
+        testPaused = true; string number = jobStart.ToString(CultureInfo.InvariantCulture);
+        PauseFromCard(number);
+        if (v.IndexOf(',') < 0 || !int.TryParse(v.Split(',')[1], out secs)) return;
+        var t = new Timer { Interval = secs * 1000 };
+        t.Tick += delegate { t.Stop(); t.Dispose(); ResumeFromCard(number); };
+        t.Start();
+    }
+
+    void ReadLine(string line)
+    {
         if (jobPlaylist && listRun != null && runMode == "download")
         {
             listRun.Feed(line);
@@ -9366,6 +9442,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         {
             string[] p = line.Substring(4).Split(new[] { '|' }, 6);
             if (p.Length < 6) return;
+            finishing = false;   // a list: the next item
             string ps = p[0].Trim().TrimEnd('%');
             double pct;
             if (double.TryParse(ps, NumberStyles.Float, CultureInfo.InvariantCulture, out pct))
@@ -9398,6 +9475,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (line.StartsWith("[Merger]") || line.StartsWith("[ExtractAudio]") || line.StartsWith("[VideoConvertor]")
             || line.StartsWith("[VideoRemuxer]") || line.StartsWith("[EmbedThumbnail]") || line.StartsWith("[EmbedSubtitle]"))
         {
+            finishing = true;   // a few seconds that can't be continued halfway: no Pause
             bar.Marquee = true;
             SetStatus(Loc.T("جارٍ التحويل وتجهيز الملف…", "Converting and finishing the file…"), Theme.Text);
             Progress("finishing", 100, "", "");
@@ -9433,8 +9511,10 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         actionLink.Visible = false;
         if (runMode == "compress") { CompressFinished(code); return; }
         if (runMode == "tool") { ToolFinished(code); return; }
-        if (runMode == "download" || runMode == "gallery" || runMode == "cancel") MarkSaved();   // every end: done, failed, partial, cancelled
+        if (runMode == "pause" && code == 0) runMode = pausedMode;   // it had ended by itself just before
+        if (runMode == "download" || runMode == "gallery" || runMode == "cancel" || runMode == "pause") MarkSaved();   // every end: done, failed, partial, cancelled, paused
         if (runMode == "cancel") AfterCancel();
+        else if (runMode == "pause") AfterPause();
         else if (runMode == "download" && jobPlaylist && listRun != null && listRun.Seen && FinishList(code))
         {   // a list: some items saved (a failed item makes the engine end with 1) - the summary, not the fallbacks below
             if (jobCompress) { StartCompress(); return; }   // NextCompress moves the files out, shows the summary, starts the queue
@@ -9800,6 +9880,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         jobDest = dirBox.Text;
         jobId = resumeId ?? Jobs.NewId();
         resumeId = null;
+        string runs = jobId; paused.RemoveAll(delegate (PausedJob p) { return p.Id == runs; }); ShowPaused();
         // a playlist or channel link is the list itself: the main button takes all of it, no switch to find
         jobPlaylist = forcePlaylist >= 0 ? forcePlaylist == 1 : WantsList(urls);
         forcePlaylist = -1;
@@ -10247,7 +10328,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         string json = "{\"job\":" + jobStart + ",\"state\":\"" + state + "\",\"pct\":" +
                       pct.ToString("0.0", CultureInfo.InvariantCulture) + ",\"speed\":\"" + J(speed) + "\",\"eta\":\"" + J(eta) +
                       "\",\"title\":\"" + J(jobTitle) + "\",\"file\":\"" + J(state == "done" ? FindSaved(lastFile) : "") + "\",\"files\":" + (state == "done" ? Math.Max(1, savedFiles.Count) : 0) +
-                      ",\"dir\":\"" + J(jobDest ?? dirBox.Text) + "\",\"act\":\"" + cardAction + "\",\"subs\":\"" + (state == "done" ? subsNote : "") + "\",\"queued\":" + queue.Count + ",\"lang\":\"" + (Loc.Lang == 1 ? "en" : "ar") + "\"}";
+                      ",\"dir\":\"" + J(jobDest ?? dirBox.Text) + "\",\"act\":\"" + cardAction + "\",\"subs\":\"" + (state == "done" ? subsNote : "") + "\",\"canpause\":" + (state == "downloading" && CanPause ? "true" : "false") + ",\"queued\":" + queue.Count + ",\"lang\":\"" + (Loc.Lang == 1 ? "en" : "ar") + "\"}";
         bool ok = WriteCard(json);
         for (int i = 0; !ok && final && i < 5; i++) { System.Threading.Thread.Sleep(20); ok = WriteCard(json); }   // a last state: a few quick tries,
         if (ok && final) cardHold = DateTime.UtcNow.AddSeconds(1);
@@ -10266,6 +10347,83 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (WriteCard(lateText)) { lateText = null; cardHold = DateTime.UtcNow.AddSeconds(1); return; }
         lateNext = DateTime.UtcNow.AddMilliseconds(Util.RetryMs(lateTries++, DateTime.UtcNow - lateSince));
     }
+    // ---- Pause -> the engine stops, everything stays -> Continue goes on where it stopped (the engines keep what they have
+    // in the job folder). Like Cancel it stops this download only: what waits goes on. A paused download is in jobs.json like any
+    // unfinished one, so Continue works from its page card and after a restart too.
+    // Not for a part of a video (it is cut while it downloads: it would begin again) nor while the file is being finished.
+    class PausedJob { public string Id, Title; }
+    readonly List<PausedJob> paused = new List<PausedJob>();   // the newest last
+    bool finishing, pauseShown;
+    string pausedMode = "";   // what the paused engine did: download / gallery
+    bool CanPause { get { return proc != null && (runMode == "download" || runMode == "gallery") && jobSection == null && !finishing; } }
+    void ShowPause(bool on)
+    {
+        if (on == pauseShown || pauseLink == null) return;
+        pauseShown = on; pauseLink.Visible = on;
+    }
+
+    void Pause()
+    {
+        if (!CanPause) return;
+        pausedMode = runMode; runMode = "pause";
+        ShowPause(false);
+        SetStatus(Loc.T("جارٍ الإيقاف…", "Pausing…"), Theme.Muted);
+        try { Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + proc.Id) { CreateNoWindow = true, UseShellExecute = false }); }
+        catch { try { proc.Kill(); } catch { } }
+    }
+
+    void AfterPause()
+    {
+        DeleteSessionCookies(); cookiesAsked = false;   // asked for again if the site needs them
+        autoRetries = 0; netError = false;
+        string id = jobId;
+        paused.RemoveAll(delegate (PausedJob p) { return p.Id == id; });
+        paused.Add(new PausedJob { Id = id, Title = jobTitle.Length > 0 ? jobTitle : currentUrls });
+        folderLink.Visible = false;
+        SetStatus((HasPartial(jobDir) ? Loc.T("متوقف مؤقتًا. الجزء المنزَّل محفوظ.", "Paused. The downloaded part is saved.") : Loc.T("متوقف مؤقتًا.", "Paused."))   // paused while the link was read: nothing yet
+                  + (queue.Count == 0 ? "" : Loc.T(" وتتواصل قائمة الانتظار (المنتظرة الآن: ", " The queue goes on (") + queue.Count.ToString(CultureInfo.InvariantCulture) + Loc.T(").", " waiting).")), Theme.Text);
+        ShowLink("resume", Loc.T("متابعة", "Continue"));
+        discardLink.Visible = true;
+        Progress("paused", bar.Value / 10.0, "", "");
+        ShowPaused();
+        UI(delegate { ExitWhenIdle(10 * 60 * 1000); });   // the page card's Continue starts HookNexa again after that
+    }
+
+    // The row under the status line: the newest paused download that the status line isn't about.
+    PausedJob ShownPaused()
+    {
+        for (int i = paused.Count - 1; i >= 0; i--) if (paused[i].Id != jobId) return paused[i];
+        return null;
+    }
+    void ShowPaused()
+    {
+        if (pausedRow == null) return;
+        var p = ShownPaused();
+        if (p != null)
+        {
+            int more = -1; foreach (var x in paused) if (x.Id != jobId) more++;
+            pausedText.Text = Loc.T("متوقف مؤقتًا: ", "Paused: ") + Bidi.Auto(p.Title) + (more > 0 ? "  (+" + more.ToString(CultureInfo.InvariantCulture) + ")" : "");
+        }
+        pausedRow.Visible = p != null;
+    }
+    void ContinuePaused(PausedJob p)
+    {
+        var e = Jobs.Find(p.Id);
+        if (e == null) { paused.Remove(p); ShowPaused(); return; }
+        autoRetries = Busy ? autoRetries : 0;
+        ResumeOrQueue(e);
+    }
+    // Delete, or Cancel on its page card: this download's pieces go, nothing else changes
+    void DropPaused(string id)
+    {
+        queue.RemoveAll(delegate (Job j) { return j.ResumeId == id; });
+        paused.RemoveAll(delegate (PausedJob p) { return p.Id == id; });
+        if (id == jobId && !Busy) { DiscardUnfinished(); ShowPaused(); return; }
+        var e = Jobs.Find(id);
+        if (e != null) { Jobs.Remove(id); DeleteJobDirLater(Jobs.DirFor(e.Dest, id)); }
+        ShowPaused();
+    }
+
     // ---- Cancel -> 5-second Undo -> delete only this job's folder
     void AfterCancel()
     {
@@ -10459,6 +10617,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         StopRetry();
         if (waited) Progress("cancelled", 0, "", "");   // its card said "retrying"
         Jobs.Remove(jobId);
+        string gone = jobId; paused.RemoveAll(delegate (PausedJob p) { return p.Id == gone; });
         DeleteJobDirLater(jobDir);
         discardLink.Visible = false;
         actionLink.Visible = false; linkAction = "";
@@ -15605,7 +15764,7 @@ static class NativeHost
     // ones, anything else is "other": never what the extension sent) and whether it worked. No link, no job, no file name.
     // Bounded: past HostLogCap it becomes host.log.old (one older copy) and a new one starts.
     internal const long HostLogCap = 256 * 1024;
-    static readonly string[] HostCmds = { "cancel", "undo", "resume", "open", "folder", "play" };
+    static readonly string[] HostCmds = { "pause", "cancel", "undo", "resume", "open", "folder", "play" };
     internal static void HostLog(string dir, string cmd, bool ok)
     {
         try
@@ -15649,7 +15808,8 @@ static class NativeHost
                 long job = 0;
                 if (msg.TryGetValue("job", out o) && o != null) try { job = Convert.ToInt64(o, CultureInfo.InvariantCulture); } catch { job = 0; }
                 bool ok = true;
-                if (cmd == "cancel") ok = SingleInstance.Send(Remote("cancel", job));
+                if (cmd == "cancel") ok = SingleInstance.Send(Remote("cancel", job)) || DropUnfinished(job);
+                else if (cmd == "pause") ok = SingleInstance.Send(Remote("pause", job));
                 else if (cmd == "undo") ok = SingleInstance.Send(Remote("undo", job));
                 else if (cmd == "resume") { if (!SingleInstance.Send(Remote("resume", job))) Launch(Application.ExecutablePath, "--background --resume" + (job > 0 ? " --card " + job.ToString(CultureInfo.InvariantCulture) : "")); }
                 else if (cmd == "open") Launch(Application.ExecutablePath, "");
@@ -15728,6 +15888,15 @@ static class NativeHost
         catch { }
     }
 
+    // Cancel on the card of a paused download after HookNexa has closed: its pieces and its line in jobs.json go here
+    static bool DropUnfinished(long job)
+    {
+        var e = Jobs.FindCard(job);
+        if (e == null) return false;
+        Jobs.Remove(e.Id);
+        return Jobs.DeleteDir(Jobs.DirFor(e.Dest, e.Id));
+    }
+
     // Open / Show in folder for one card: the file that job saved (HookNexa's own list, done.json), nothing else.
     static bool OpenDone(long job, bool play)
     {
@@ -15783,7 +15952,7 @@ static class NativeHost
         var begun = DateTime.Now;
         var ser = new System.Web.Script.Serialization.JavaScriptSerializer();
         bool seen = false, toldQueued = false;
-        bool skipFinal = msg.ContainsKey("again");   // after Undo/Resume: the old "cancelled"/"error" is not news
+        bool skipFinal = msg.ContainsKey("again");   // after Undo/Resume/Continue: the old "cancelled"/"error"/"paused" is not news
         // a hand-off from an extension that gave it its own stamp: only its own progress file, only its own job (M-1)
         bool own = msg.ContainsKey("handoff") && msg.ContainsKey("own") && since > 0;
         string path = own ? FileDownloads.HandoffPath(since) : MainForm.ProgressPath;
@@ -15865,12 +16034,12 @@ static class NativeHost
                 continue;
             }
             string st0 = p.ContainsKey("state") ? p["state"] as string : "";
-            if (skipFinal && (st0 == "error" || st0 == "cancelled")) continue;
+            if (skipFinal && (st0 == "error" || st0 == "cancelled" || st0 == "paused")) continue;
             skipFinal = false;
             seen = true;
             Send(stdout, quiet ? Quiet(text) : text);
             string st = p.ContainsKey("state") ? p["state"] as string : "";
-            if (st == "done" || st == "error" || st == "cancelled" || (own && st == "lost")) return;
+            if (st == "done" || st == "error" || st == "cancelled" || st == "paused" || (own && st == "lost")) return;
         }
     }
 
@@ -24564,7 +24733,7 @@ partial class MainForm
                         { "reading", delegate { tool(true); } }, { "downloading", delegate { tool(true); } }, { "finishing", delegate { tool(true); } }, { "compressing", delegate { tool(false); } },
                         { "sent", delegate { queue.Add(new Job { Url = "https://www.example.com/s", Mode = "video", FromBrowser = true, At = NewNumber() }); } },
                         { "retrying", delegate { jobId = null; autoRetries = 0; WaitAndRetry(); } }, { "ask", delegate { asking = "list"; } }, { "needcookies", delegate { cookieWait = true; } },
-                        { "cancelled", rest }, { "done", rest }, { "error", rest }, { "lost", rest } };
+                        { "cancelled", rest }, { "paused", rest }, { "done", rest }, { "error", rest }, { "lost", rest } };
                     foreach (var s in CardStates)
                     {
                         if (!begin.ContainsKey(s.Key)) { bad += " " + s.Key + " (not tested)"; continue; }

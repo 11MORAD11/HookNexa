@@ -91,7 +91,7 @@ test("Open / Show in folder / Cancel / Open HookNexa go to the app", async () =>
 });
 
 test("card commands carry the app's job id to the app; a bad job id is dropped", async () => {
-  for (const cmd of ["play", "folder", "cancel", "undo", "resume"]) {
+  for (const cmd of ["pause", "play", "folder", "cancel", "undo", "resume"]) {
     const { log, send } = load();
     await send({ q: "hooknexa-cmd", cmd, id: "hooknexa1", job: 1700000000123 }, me);
     assert.deepEqual(plain(log.native)[0], { cmd, job: 1700000000123 });

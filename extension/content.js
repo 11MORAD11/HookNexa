@@ -434,6 +434,7 @@ async function press(id, c, btn) {
   const cmd = btn.dataset.cmd, ar = lastLang !== "en";
   if (!cmd || btn.disabled) return;
   btn.disabled = true;
+  const paused = c._state === "paused";   // nobody follows a paused download: its Cancel is shown here
   if (cmd === "cancel") btn.textContent = ar ? "جارٍ الإلغاء…" : "Cancelling…";
   if (cmd === "undo" || cmd === "resume") { clearTimeout(c._t); c._close = 0; btn.textContent = "…"; }
   let res = null;
@@ -442,7 +443,8 @@ async function press(id, c, btn) {
     c.querySelector(".sub").textContent = ar ? "أعد تحميل الصفحة، ثم حاول مجددًا" : "Reload the page and try again";
   }
   btn.disabled = false;
-  if (res && res.ok) { if (cmd === "folder" || cmd === "open" || cmd === "play") drop(id, 0); }
+  if (res && res.ok && cmd === "cancel" && paused) showProgress(id, { state: "cancelled", lang: lastLang, title: c.querySelector(".name").textContent });
+  else if (res && res.ok) { if (cmd === "folder" || cmd === "open" || cmd === "play") drop(id, 0); }
   else if (res) {   // the app answered but couldn't, or didn't answer, or isn't installed: say which
     const why = res.why === "missing" ? (ar ? "تطبيق HookNexa غير مثبّت على هذا الجهاز" : "The HookNexa app is not installed on this PC")
       : res.why === "forbidden" ? (ar ? "حدّث HookNexa إلى أحدث إصدار" : "Update HookNexa to the latest version")
@@ -478,6 +480,7 @@ function showProgress(id, p) {
   const T = (a, e) => (ar ? a : e);
   const c = card(id);
   if (Number.isSafeInteger(p.job) && p.job > 0) c._job = p.job;   // the app's id of this download (for the buttons)
+  c._state = p.state;
   clearTimeout(c._t);   // a newer state: forget a pending close
   c._close = 0;
   c.classList.toggle("rtl", ar);
@@ -518,8 +521,20 @@ function showProgress(id, p) {
       } else { mode(true); pct.textContent = ""; }   // photos & stories: no size known in advance
       if (p.wait) sub.textContent = p.wait === "paused" ? T("متوقف مؤقتًا", "Paused") : T("بالانتظار", "Queued");   // a file that waits or is paused in HookNexa
       else sub.textContent = [p.speed, p.eta && T("يتبقّى ", "") + p.eta + T("", " left")].filter(Boolean).join("  ·  ") || T("جارٍ التنزيل", "Downloading");
-      action("cancel", T("إلغاء", "Cancel"));
+      if (p.canpause) action("pause", T("إيقاف مؤقت", "Pause"), "cancel", T("إلغاء", "Cancel"));
+      else action("cancel", T("إلغاء", "Cancel"));
       break;
+    case "paused": {   // the part that is there stays; no time limit, and Continue starts HookNexa again if it has closed
+      mode(false);
+      const v = Math.max(c._v || 0, Math.min(100, p.pct || 0));
+      fill.style.width = v + "%";
+      name.textContent = title;
+      sub.textContent = T("متوقف مؤقتًا", "Paused");
+      pct.textContent = Math.floor(v) + "%";
+      bar(v);
+      action("resume", T("متابعة", "Continue"), "cancel", T("إلغاء", "Cancel"));
+      break;
+    }
     case "finishing":
       mode(false);
       fill.style.width = "100%";

@@ -8,7 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 First public release (Beta).
 
 - **Right-click → HookNexa → Download** in your browser: videos (1080p by default, **Best quality** one choice away), photos, posts and stories, from over a thousand sites.
-- **Audio only**, **Part of the video…**, **Animated GIF…** and **Pick from the page…** in the same menu; a progress card on the page with Cancel, Undo and Resume.
+- **Audio only**, **Part of the video…**, **Animated GIF…** and **Pick from the page…** in the same menu; a progress card on the page with Pause, Cancel, Undo and Resume.
 - **A whole playlist in one click** (**Whole playlist** in the app, **Download the whole playlist** in the toolbar menu): one numbered folder, skipping what you have.
 - **Ordinary files** over several connections, with Pause and Continue after a restart; browser downloads of 1 MB or more go to HookNexa (one switch turns it off).
 - **Convert** videos, audio and pictures, pictures into one PDF, Office files into PDF, and a PDF into Word.
@@ -52,6 +52,7 @@ First public release (Beta).
 - **Works on almost any site:** when a page plays a video or audio file in its own player, HookNexa catches it and downloads it on right-click.
 - **Quiet downloads from the browser:** HookNexa works in the background and a small card on the page shows the real progress, with Cancel, Undo and Resume, then **Open** and **Show in folder** when it's done. ✕ closes it at once (the download carries on); it stays open while the pointer is on it (beta, can be turned off in Settings).
 - **Faster downloads:** bigger requests, several stream pieces at once, and no extra rewrite of the finished video.
+- **Pause and Continue** for videos, audio, pictures and posts, in the window and on the page card: Continue goes on from where it stopped, also after a restart.
 - **Cancel with Undo:** each download works in its own hidden folder (`.hooknexa-temp`) inside your download folder; Cancel gives you 5 seconds to undo (videos, audio, pictures and posts; an ordinary file is cancelled at once), then only that download's pieces are deleted — your own files are never touched.
 - **Resume:** if a download fails or the PC turns off, what was downloaded is kept; press Resume in HookNexa or on the page card, or answer "Resume / Delete" next time HookNexa starts. Leftovers are cleaned up after 7 days.
 - **Connection drops:** HookNexa tries again by itself (after 15 s, 45 s, 2 min and 5 min) and continues from where it stopped; the card says so.

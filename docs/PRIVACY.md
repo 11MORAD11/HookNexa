@@ -117,7 +117,7 @@ Also in `%APPDATA%\HookNexa`:
 - **The engines' caches** (`cache\`): what yt-dlp, gallery-dl and Deno keep between runs to work faster, for example a site's
   player code or a session the site handed gallery-dl. They stay on your PC and are removed with the rest when you uninstall.
 - **A short log of the page card's buttons** (`host.log`), written by HookNexa's browser bridge (the native host) when you press
-  one of them (Cancel, Undo, Resume, Open file, Show in folder or Open folder, Open HookNexa; the toolbar menu's Open HookNexa too): the time,
+  one of them (Pause, Cancel, Undo, Resume or Continue, Open file, Show in folder or Open folder, Open HookNexa; the toolbar menu's Open HookNexa too): the time,
   the button's name (any other request is written as `other`) and whether it worked. Nothing else: no links, no file names, no
   cookies. At 256 KB it is renamed `host.log.old` (replacing the older copy) and a new one starts, so at most two such files exist.
 

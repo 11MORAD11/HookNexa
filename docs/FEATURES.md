@@ -20,7 +20,7 @@
 - **Stickers that move:** animated stickers and GIFs (GIPHY, WhatsApp Web…) are saved as GIFs that play everywhere, not as still pictures
   (Settings: **Save animated images as GIF**). Pictures that exist only inside a page can be saved too.
 - **Players with no link:** when a page plays a video or audio file in its own player, HookNexa still catches it.
-- **A card on the page** shows the real progress, with Cancel (and **Undo** for videos, audio, pictures and posts), then **Open file** and **Show in folder**.
+- **A card on the page** shows the real progress, with **Pause**, Cancel (and **Undo** for videos, audio, pictures and posts), then **Open file** and **Show in folder**.
   Close the tab and you get a Windows notification when the download is done.
 - **The toolbar menu** saves what the tab shows: **Download this video** or **Download audio only**.
 
@@ -136,6 +136,8 @@ Drop the files on the **Merge** page, click to choose them, or select up to 15 f
 
 ## Reliable
 
+- **Pause** stops a video, audio, picture or post download and keeps what is there; **Continue** goes on from that point, also after HookNexa or the PC
+  was closed. What waits in the queue goes on meanwhile. Not for a part of a video, nor in the last moments while the file is being finished.
 - **Cancel** on a video, audio, picture or post download gives you 5 seconds to **Undo**; an ordinary file (from **Download file**
   or handed over by the browser) is cancelled at once, with no Undo. Only that download's own pieces are deleted, never your files.
   Cancel stops only the download it belongs to: what waits in the queue goes on after those seconds.

@@ -305,7 +305,7 @@ function flash(text, color) {
   setTimeout(() => chrome.action.setBadgeText({ text: "" }), 2500);
 }
 
-// Buttons on the page popup: cancel, undo a cancel, resume, open the file, show it in its folder, open HookNexa
+// Buttons on the page popup: pause, cancel, undo a cancel, resume, open the file, show it in its folder, open HookNexa
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!sender || sender.id !== chrome.runtime.id) return;   // only our own content script
   if (msg && msg.q === "hooknexa-dismiss" && sender.tab) {
@@ -318,7 +318,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg && msg.q === "hooknexa-pick-end" && sender.tab) { chrome.tabs.sendMessage(sender.tab.id, { q: "hooknexa-pick-stop" }).catch(() => {}); return; }
   if (msg && msg.q === "hooknexa-picked" && sender.tab) { picked(msg, sender); return; }
   if (msg && msg.q === "hooknexa-go" && sender.tab) { chosen(msg, sender); return; }
-  if (msg && msg.q === "hooknexa-cmd" && ["cancel", "undo", "resume", "play", "folder", "open"].includes(msg.cmd)) {
+  if (msg && msg.q === "hooknexa-cmd" && ["pause", "cancel", "undo", "resume", "play", "folder", "open"].includes(msg.cmd)) {
     // the app's id of the download this card shows: Open / Show in folder / Cancel / Undo act on it, never on "the last one"
     const job = Number.isSafeInteger(msg.job) && msg.job > 0 ? msg.job : 0;
     call(job ? { cmd: msg.cmd, job } : { cmd: msg.cmd }).then((res) => {
@@ -369,7 +369,7 @@ function watch(tabId, since, again, hooks, url) {
     if (p && p.state === "needcookies") { answerCookies(port, p, url, tabId, hooks && hooks.jar); return; }   // not for the card
     show(p);
     if (hooks) hooks.progress(p, show);
-    if (["done", "error", "cancelled", "off", "lost"].includes(p.state)) { unwatch(tabId, id); maybeReload(); }
+    if (["done", "error", "cancelled", "paused", "off", "lost"].includes(p.state)) { unwatch(tabId, id); maybeReload(); }
   });
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;

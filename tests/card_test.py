@@ -106,6 +106,17 @@ async def main():
         ok("a question waits: the card says so, with Open HookNexa", last[0] == "Waiting for your answer" and "HookNexa" in last[1] and (await btns())[-1] == ["Open HookNexa","open"])
         await pg.wait_for_timeout(13000)
         ok("...and stays until it is answered", await pg.evaluate("()=>[...__root().querySelectorAll('.card:not(.out) .name')].some(n=>n.textContent=='Waiting for your answer')"))
+        # 6c. Pause: offered only when HookNexa says so; the paused card stays, and its Cancel is shown although nobody follows it
+        await push("hooknexaZ",{"state":"downloading","pct":41,"canpause":True,"lang":"en","title":"long.mp4","job":77}); await pg.wait_for_timeout(150)
+        ok("downloading: Pause + Cancel", (await btns())[-2:]==[["Pause","pause"],["Cancel","cancel"]])
+        await push("hooknexaZ",{"state":"paused","pct":41.5,"lang":"en","title":"long.mp4","job":77}); await pg.wait_for_timeout(150)
+        last = await pg.evaluate("()=>{const c=[...__root().querySelectorAll('.card:not(.out)')].pop();return ['name','sub','pct'].map(k=>c.querySelector('.'+k).textContent)}")
+        ok("paused: its name, its percentage, Continue + Cancel (%s)" % last, last==["long.mp4","Paused","41%"] and (await btns())[-2:]==[["Continue","resume"],["Cancel","cancel"]])
+        await push("hooknexaZ",{"state":"paused","pct":41.5,"lang":"ar","title":"long.mp4","job":77}); await pg.wait_for_timeout(150)
+        ok("paused, Arabic", (await btns())[-2:]==[["متابعة","resume"],["إلغاء","cancel"]])
+        await pg.evaluate("()=>[...__root().querySelectorAll('.card:not(.out)')].pop().querySelector('.b2').click()"); await pg.wait_for_timeout(400)
+        ok("Cancel on a paused card: the card says it is cancelled", await pg.evaluate("()=>[...__root().querySelectorAll('.card:not(.out)')].pop().querySelector('.sub').textContent")=="أُلغي التنزيل")
+        await pg.wait_for_timeout(3000)
         # 7. Compress: progress of making it smaller, with a Skip button
         await push("hooknexa10",{"state":"compressing","pct":42.5,"lang":"en","title":"clip.mp4"}); await pg.wait_for_timeout(150)
         last = await pg.evaluate("()=>{const c=[...__root().querySelectorAll('.card:not(.out)')].pop();return [c.querySelector('.pct').textContent,c.querySelector('.sub').textContent]}")
