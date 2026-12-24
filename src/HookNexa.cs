@@ -4149,9 +4149,11 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (!hiddenMode) return;
         hiddenMode = false;
         if (idleExit != null) idleExit.Stop();
-        ShowInTaskbar = true;
+        Cloak(true);
+        ShowInTaskbar = true;   // (makes a new window: OnHandleCreated cloaks that one too)
         Location = UpperCenter();
         Opacity = 1;
+        AppearSoon();
         FirstReveal();   // [tray]
     }
 
@@ -4270,13 +4272,11 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         DoubleBuffered = true;
         KeyPreview = true;
         KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape && !Busy) Close(); };
-        Opacity = 0;
+        cloaked = !hiddenMode;   // the window is shown once it is whole (Appear)
         Shown += delegate
         {
             if (hiddenMode) return;
-            var fade = new Timer { Interval = 15 };
-            fade.Tick += delegate { Opacity = Math.Min(1.0, Opacity + 0.14); if (Opacity >= 1.0) { fade.Stop(); fade.Dispose(); } };
-            fade.Start();
+            AppearSoon();
             if (ShotsDir != null) { RunShots(); return; }
             if (UiTest) { RunUiTest(); return; }
             CheckForUpdate();   // HookNexa's own release check (no engine update without the user asking)
@@ -4642,6 +4642,66 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         base.OnHandleCreated(e);
         try { int on = 1; if (DwmSetWindowAttribute(Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref on, 4); } catch { }
         try { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
+        if (cloaked) Cloak(true);
+    }
+
+    // ---- What the user sees changes in one step. (Measured on Windows 11, 2026-12-24: the window came up see-through and
+    // faded in by 7 jumps while its parts were still being drawn; opening Settings took it from 343 to 1100 and then to
+    // 772 pixels, drawing itself piece by piece on the way.)
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
+    static readonly bool OnDwm = Environment.OSVersion.Platform == PlatformID.Win32NT;
+    bool cloaked;
+    // Windows keeps a cloaked window off the screen while it is already open, laid out and drawn.
+    void Cloak(bool on)
+    {
+        cloaked = on;
+        if (!OnDwm || !IsHandleCreated) return;
+        try { int v = on ? 1 : 0; DwmSetWindowAttribute(Handle, 13, ref v, 4); } catch { }
+    }
+    void AppearSoon()
+    {   // after everything the start puts in the queue; and by the clock, should one of those steps open a message
+        UI(delegate { UI(Appear); });
+        var late = new Timer { Interval = 600 };
+        late.Tick += delegate { late.Dispose(); Appear(); };
+        late.Start();
+    }
+    void Appear()
+    {
+        if (!cloaked || IsDisposed) return;
+        DrawNow(this);
+        Cloak(false);
+    }
+    // every part drawn before this returns
+    static void DrawNow(Control c)
+    {
+        if (OnDwm && c.IsHandleCreated) RedrawWindow(c.Handle, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x100);   // INVALIDATE, ERASE, ALLCHILDREN, UPDATENOW
+    }
+    void Freeze(bool on) { if (OnDwm && root.IsHandleCreated) SendMessage(root.Handle, 0x000B, on ? IntPtr.Zero : (IntPtr)1, IntPtr.Zero); }   // WM_SETREDRAW
+
+    // A change of page: everything is laid out and measured unseen, the window takes its new height once, then draws once.
+    int atOnce;
+    void AtOnce(MethodInvoker change)
+    {
+        if (atOnce > 0 || designWidth == 0 || !Visible) { change(); return; }
+        atOnce++;
+        Freeze(true);
+        try { change(); }
+        finally
+        {
+            atOnce--;
+            try { FitHeight(); } finally { Freeze(false); DrawWhole(); }
+        }
+    }
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetStyle(IntPtr h, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")] static extern int SetStyle(IntPtr h, int index, int value);
+    // The page's forty-odd parts drawn off screen and shown together (WS_EX_COMPOSITED). Only for this moment: with it always
+    // on, every blink of the caret would draw the whole page again.
+    void DrawWhole()
+    {
+        if (!OnDwm || !root.IsHandleCreated) return;
+        int was = GetStyle(root.Handle, -20);
+        SetStyle(root.Handle, -20, was | 0x02000000);
+        try { DrawNow(root); } finally { SetStyle(root.Handle, -20, was); }
     }
 
     // --------------------------------------------------------------- build
@@ -6044,7 +6104,13 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (WindowState != FormWindowState.Normal || designWidth == 0) return;
         // what the content needs right now (also when something was just hidden), not the panel's current height
         if (!fitting && settings != null && settings.Visible) FitSettings();   // Details opened under Settings: the card gives up room
+        if (atOnce > 0) return;   // the window follows at the end, in one step
         int need = root.GetPreferredSize(new Size(designWidth, 0)).Height;
+        if (ClientSize.Width == designWidth && ClientSize.Height != need && Visible && !hiddenMode)
+        {   // taller and, if it would then pass the bottom of the screen, higher up: one move, not two
+            var wa = WorkArea(); int h = Height - ClientSize.Height + need;
+            SetBounds(Left, Top + h > wa.Bottom ? Math.Max(wa.Top, wa.Bottom - h) : Top, Width, h);
+        }
         if (ClientSize.Width != designWidth || ClientSize.Height != need)
             ClientSize = new Size(designWidth, need);
         KeepOnScreen();
@@ -6717,7 +6783,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         }
     }
 
-    void ToggleSettings()
+    void ToggleSettings() { AtOnce(ToggleSettingsNow); }
+    void ToggleSettingsNow()
     {
         RefreshExtensionState();
         root.SuspendLayout();
@@ -6735,7 +6802,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         FitHeight();
     }
 
-    void ToggleLog()
+    void ToggleLog() { AtOnce(ToggleLogNow); }
+    void ToggleLogNow()
     {
         logCard.Visible = !logCard.Visible;
         detailsLink.Text = logCard.Visible ? Loc.T("إخفاء التفاصيل", "Hide details") : Loc.T("التفاصيل", "Details");
@@ -6813,8 +6881,10 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     {
         closedToTray = false;
         if (idleExit != null) idleExit.Stop();
+        if (!Visible) Cloak(true);
         Reveal();
         BringToFrontNow();
+        AppearSoon();
         RestartWhenIdle();   // [tray] a waiting language: offered now that the window shows
     }
 
@@ -7369,11 +7439,14 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     void ShowPage(int i)
     {
         if (tabs.SelectedIndex != i) { tabs.SelectedIndex = i; return; }   // comes back here through the tab's event
-        root.SuspendLayout();
-        if (settings.Visible) { settings.Visible = false; setBtn.Toggled = false; setBtn.Invalidate(); tabs.Dimmed = false; GoneLine(); }
-        dlPage.Visible = i == 0; cvPage.Visible = i == 1; cpPage.Visible = i == 2; mgPage.Visible = i == 3;
-        root.ResumeLayout();
-        EqualPages();
+        AtOnce(delegate
+        {
+            root.SuspendLayout();
+            if (settings.Visible) { settings.Visible = false; setBtn.Toggled = false; setBtn.Invalidate(); tabs.Dimmed = false; GoneLine(); }
+            dlPage.Visible = i == 0; cvPage.Visible = i == 1; cpPage.Visible = i == 2; mgPage.Visible = i == 3;
+            root.ResumeLayout();
+            EqualPages();
+        });
         if (i == 0) { if (urlBox.Text.Length > 0) videoBtn.Focus(); else urlBox.Focus(); }
         else if (i == 1) cvDrop.Focus(); else if (i == 2) cpDrop.Focus(); else if (mgList.Visible) mgList.Focus(); else mgDrop.Focus();
         FitHeight();
@@ -10833,12 +10906,13 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         base.OnFormClosing(e);
-        if (e.Cancel) FileDownloads.Reopen();
+        if (e.Cancel) { FileDownloads.Reopen(); if (atOnce == 0 && Visible) { Freeze(false); DrawNow(root); } }
     }
     // I-11: Windows asked to end the session (FormClosing stopped the files) and then didn't (another program said no)
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
+        if (m.Msg == 0x0016 && m.WParam == IntPtr.Zero && root != null) { Freeze(false); DrawNow(root); }
         if (m.Msg == 0x0016 && m.WParam == IntPtr.Zero) FileDownloads.Reopen();   // WM_ENDSESSION, FALSE (only if files were stopped)
     }
 
@@ -10856,6 +10930,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         if (ask && Util.Ask(this, tools ? TrayLogic.StopWorkQuestion(running, WaitingForStop()) : TrayLogic.StopQuestion(running, WaitingForStop()), tools ? Loc.T("إيقاف العمل والإغلاق", "Stop and close") : Loc.T("إيقاف التنزيل والإغلاق", "Stop and close"),
                             tools ? Loc.T("متابعة العمل", "Keep working") : Loc.T("متابعة التنزيل", "Keep downloading")) != DialogResult.Yes)
         { e.Cancel = true; exiting = false; return; }   // [tray] not quitting after all: nothing stopped, closing the window later works as usual
+        Freeze(true);   // what stops now would still be drawn in a window that is going away
         FilesClosing();   // [fast-download] files stop where they are
         StopMergeForExit();   // [join]
         if (Busy) Cancel();
@@ -14292,6 +14367,7 @@ class QualityDialog : Form
         line.Controls.Add(Go); line.Controls.Add(No); t.Controls.Add(line);
         Controls.Add(t);
         Choose(at);
+        if (Fonts.TestScale > 1) t.Scale(new SizeF(Fonts.TestScale, Fonts.TestScale));   // (tests, the website's pictures) as on a display at that scale
     }
     void Done(DialogResult r) { DialogResult = r; Close(); }
     public void Choose(int n)
@@ -18843,7 +18919,7 @@ partial class MainForm
     void AddFilesPanel(TableLayoutPanel dl)
     {
         filesPanel = new FilesPanel();
-        filesPanel.HeightChanged = delegate { if (!settings.Visible) { EqualPages(); FitHeight(); } };
+        filesPanel.HeightChanged = delegate { if (!settings.Visible) AtOnce(EqualPages); };
         dl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         dl.Controls.Add(filesPanel, 0, 2);
     }
