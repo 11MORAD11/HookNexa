@@ -84,7 +84,7 @@ main > section { padding-block: 4.5rem; }
 .night .in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3.5rem 4rem; align-items: center; }
 .night p + p { margin-top: 1rem; }
 .night .in > img { justify-self: center; }
-.night img { border: 1px solid #3a4159; }
+.night img { border: 1px solid #3a4159; border-radius: .7rem; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4.5rem; }
 .steps { padding-inline-start: 1.4rem; margin-block: 1.2rem; }
 .steps li { padding-inline-start: .4rem; margin-bottom: .9rem; }
