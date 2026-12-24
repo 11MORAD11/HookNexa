@@ -66,7 +66,7 @@ def engines(d): return [p for p in glob.glob("/proc/[0-9]*/cmdline") if d.encode
 def begin(name, at):
     d = os.path.join(tempfile.gettempdir(), "hooknexa-pause-" + name); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
     e2e.settings(dir=d, lang="en", subs="off", vq="best")
-    for f in (PROG, os.path.join(CFG, "jobs.json")):
+    for f in (PROG, os.path.join(CFG, "jobs.json"), os.path.join(CFG, "jobs.json.bak")):   # (.bak: HookNexa takes the list back from it)
         if os.path.exists(f): os.remove(f)
     asked.clear(); sent[0] = 0
     p = subprocess.Popen(["mono", EXE, "--portable", "--background", "--dir", d, "--start", "video", PAGE], env=app_env(HOOKNEXA_PAUSE_AT=at), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

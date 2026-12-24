@@ -127,6 +127,8 @@ jobs:
       - name: A site whose videos, sound, covers and subtitles are really lists naming a file on the PC; then real HLS and DASH
         run: xvfb-run -a python tests/hostile_site_test.py
 
+      - name: The quality question
+        run: xvfb-run -a python tests/quality_test.py
       - name: Pause and Continue
         run: xvfb-run -a python tests/pause_test.py
       - name: The options given to the engines, by what they do (the user's own settings and plugins, caches, cookies, unfinished pieces, deno)

@@ -35,7 +35,7 @@
 
 ## What it does
 
-- **Download** a video, photo, post or story: right-click it → **HookNexa** → **Download**. Videos come in 1080p by default, or the closest the site has; **Best quality** is one choice away in Settings ⚙.
+- **Download** a video, photo, post or story: right-click it → **HookNexa** → **Download**. Videos come in the **Best quality** the site has. Paste a link in the app instead, and it asks: every quality of that video, from the best to the lowest, with its size.
 - **Choose** from the same menu: **Part of the video…**, **Animated GIF…**, **Pick from the page…** or **Audio only**.
 - **Save a whole playlist** in one click: numbered files in one folder, skipping what you already have.
 - **Fetch ordinary files** over several connections, with **Pause** and **Continue**. Browser downloads of 1 MB or more come to HookNexa too, unless you choose their folder yourself; one switch turns that off.

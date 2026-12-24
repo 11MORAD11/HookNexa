@@ -171,7 +171,7 @@ function originalImage(src) {
     if (u.hostname === "pbs.twimg.com" && u.pathname.startsWith("/media/")) { u.searchParams.set("name", "orig"); return u.href; }
     if (u.hostname === "i.pinimg.com") return u.href.replace(/\/(\d+x\d*|\d+x)\//, "/originals/");
     if (u.hostname === "preview.redd.it") return "https://i.redd.it" + u.pathname;
-    if (u.hostname.endsWith("googleusercontent.com")) return u.href.replace(/=[swh]\d+[^/]*$/, "=s0");
+    if (/(^|\.)googleusercontent\.com$/.test(u.hostname)) return u.href.replace(/=[swh]\d+[^/]*$/, "=s0");
     if (/(^|\.)giphy\.com$/.test(u.hostname)) {   // any GIPHY copy (still, small, WebP, MP4) -> the original animated GIF
       const m = u.pathname.match(/^(\/media\/(?:v1\.[^/]+\/)?[^/]+)\/[^/]+\.(gif|webp|mp4)$/);
       if (m) return "https://" + u.hostname + m[1] + "/giphy.gif";

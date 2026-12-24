@@ -7,7 +7,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 First public release (Beta).
 
-- **Right-click → HookNexa → Download** in your browser: videos (1080p by default, **Best quality** one choice away), photos, posts and stories, from over a thousand sites.
+- **Right-click → HookNexa → Download** in your browser: videos in the best quality the site has, photos, posts and stories, from over a thousand sites.
+- **Pick the quality** in the app: every quality of that video, from the best to the lowest, with its size, before the download starts.
 - **Audio only**, **Part of the video…**, **Animated GIF…** and **Pick from the page…** in the same menu; a progress card on the page with Pause, Cancel, Undo and Resume.
 - **A whole playlist in one click** (**Whole playlist** in the app, **Download the whole playlist** in the toolbar menu): one numbered folder, skipping what you have.
 - **Ordinary files** over several connections, with Pause and Continue after a restart; browser downloads of 1 MB or more go to HookNexa (one switch turns it off).
@@ -61,11 +62,11 @@ First public release (Beta).
 - **Browsers:** Chrome, which HookNexa was tried with. Edge, Brave, Opera, Opera GX, Vivaldi and Chromium should work the same way; that isn't confirmed yet. Firefox 140 or newer, not tried yet either, needs the add-on signed by Mozilla: Setup offers it when the release has it, and tells you when it doesn't. Other Chromium-based browsers and pre-release channels aren't offered. HookNexa finds them where Windows and their installers record them (a chrome.exe counts as Chrome only in Google's own folders, or Chrome Portable's when its extension connects; portable browsers aren't listed), and marks as the default, in Setup and in Settings, the browser that is the program Windows opens links with (or, when Windows names no program, its registered browser). **Firefox:** the signed add-on is a file attached to HookNexa's GitHub release (`hooknexa-firefox.xpi`; when a release has none, HookNexa says so); Setup and Settings open it in Firefox, whose own prompt adds it (one click on Add), and Firefox keeps it updated. A Firefox older than 140 is told to update first; Firefox from the Microsoft Store isn't supported.
 - **Turned-off extension:** HookNexa notices when its browser extension was switched off and copies the extensions page's address for you.
 - **Right-click → HookNexa → Download** in every supported browser. HookNexa works out what you clicked:
-  an image saves at the largest size the page offers (the original file on X, Pinterest, Reddit and GIPHY), a video in 1080p by default, a post with all its photos and videos.
+  an image saves at the largest size the page offers (the original file on X, Pinterest, Reddit and GIPHY), a video in the best quality the site has, a post with all its photos and videos.
 - **Stories:** right-click anywhere on a story, or press the toolbar button — no link needed.
 - Finds the real post behind what you right-click in feeds on Instagram, X, Reddit, TikTok, YouTube, Pinterest and Facebook.
 - Works with over a thousand sites through yt-dlp, plus photos, galleries and stories through gallery-dl, with automatic fallback between them.
-- One click on **Download video** (1080p by default; **Best quality**, or another fixed height up to 2160p (4K); MP4, MKV, WEBM, MOV, AVI; optionally **No sound**) or **Download audio** (original, or MP3, M4A, OPUS, WAV, FLAC, AAC, OGG — each a real file of that type).
+- One click on **Download video** (it asks for the quality, with the size of each; or always **Best quality**, or a fixed height up to 2160p (4K); MP4, MKV, WEBM, MOV, AVI; optionally **No sound**) or **Download audio** (original, or MP3, M4A, OPUS, WAV, FLAC, AAC, OGG — each a real file of that type).
 - Arabic and English interface (chosen during setup, switchable in Settings), with IBM Plex Sans Arabic built in (Readex Pro for the Setup tagline, as in the launch film).
 - One window and a download queue; copied links are picked up automatically; drag a link onto the window.
 - Right-click inside any folder in File Explorer → **HookNexa: Download the copied link here** saves the copied link straight into it.

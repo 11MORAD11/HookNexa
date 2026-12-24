@@ -95,6 +95,7 @@ LABELS = [   # (English, Arabic, docs that must name it)
     ("Keep working when closed", "يعمل في الخلفية عند الإغلاق", ["docs/FEATURES"]),
     ("Exit", "خروج", ["docs/FEATURES"]),
     ("Best quality", "أفضل جودة", ["README", "docs/FEATURES"]),
+    ("Ask for the quality first", "السؤال عن الجودة قبل التنزيل", ["docs/FEATURES"]),
     ("Open HookNexa", "فتح HookNexa", ["docs/FEATURES"]),
     ("Download the copied link", "تنزيل الرابط المنسوخ", ["docs/FEATURES"]),
     ("Pause all", "إيقاف الكل مؤقتًا", ["docs/FEATURES"]),
@@ -114,34 +115,30 @@ for old in [r"Smaller file: AV1", r"أصغر حجمًا بصيغة AV1", r"notif
 ok = not bad
 print(("PASS " if ok else "FAIL ") + "the docs name the AV1, tray and startup settings and the tray menu as the app does (%d labels)" % len(LABELS) + ("" if ok else "\n   " + "\n   ".join(bad)))
 fails += not ok
-# The quality the docs promise is the one a new user gets: MainForm.DefaultVq. A doc that names a default names that one, and
-# "best quality" is only ever a choice, never the default or what HookNexa saves (the docs said so long after the default was
-# 1080p). The store's short description is the extension's own, within the stores' 132 characters. (extension/background.js
-# is not read here: its comments are not user text.)
+# The quality the docs promise is the one a new user gets: MainForm.DefaultVq, "best" (the best the site has). No doc names another
+# default, and each says "the best quality the site has", never a bare "best quality" as if every video had 4K. The store's short
+# description is the extension's own, within the stores' 132 characters.
 import json
 vq = re.search(r'const string DefaultVq = "([^"]+)"', SRC).group(1)
-BEST = [r"(?:at|in|with) (?:the )?(?:best|highest|top) (?:available |possible )?quality", r"(?:best|highest|top) quality,? (?:by default|up to)", r"video at the best",
-        r"best\*\* quality by default", r"(?:ب|في )(?:أعلى|أفضل) جودة", r"(?:أعلى|أفضل) جودة»?(?:\*\*)? (?:افتراضي|تلقائي)", r"original full-size file", r"بملفها الأصلي"]
-OLD = ["HookNexa saves it at the best quality.", "Best quality by default.", "a video at the best quality, a post", "best quality up to 4K, or a fixed height", "A picture is saved as the original full-size file",
-       "فيحفظه HookNexa بأعلى جودة.", "ونزّله بأفضل جودة عبر HookNexa.", "أفضل جودة افتراضيًا، مع اختيار الصيغة"]   # what the docs once said: each must be caught
+OTHER = [r"\b(?:\d{3,4}p|4K) by default", r"(?:\d{3,4}p|4K) افتراضي", r"original full-size file", r"بملفها الأصلي"]
+OLD = ["Videos come in 1080p by default", "بدقة 1080p افتراضيًا", "A picture is saved as the original full-size file"]   # what the docs once said: each must be caught
+WANT = {"en": r"best quality\W* the site has", "ar": r"أفضل جودة\W* يوفّرها الموقع"}
 QDOCS = {"README.md": "en", "docs/FEATURES.md": "en", "docs/STORE.md": "both", "CHANGELOG.md": "en", "README.ar.md": "ar", "docs/FEATURES.ar.md": "ar", "AGENTS.md": "en"}
-said = lambda t: [m.group(0) for rx in BEST for m in re.finditer(rx, t, re.I)]
+said = lambda t: [m.group(0) for rx in OTHER for m in re.finditer(rx, t, re.I)]
 ext_desc = {l: json.loads(DOC("extension/_locales/%s/messages.json" % l))["extDescription"]["message"] for l in ("en", "ar")}
 bad = ["the guard misses: " + o for o in OLD if not said(o)]
-if not vq.isdigit(): bad.append("DefaultVq is '%s': reword the docs and this check" % vq)
+if vq != "best": bad.append("DefaultVq is '%s': reword the docs and this check" % vq)
 for f, lang in QDOCS.items():
     t = re.sub(r"\s+", " ", DOC(f))
     bad += ["%s: '%s'" % (f, h) for h in said(t)]
-    for l, rx, want in [("en", r"(\w+) by default", vq + "p by default"), ("ar", r"(\w+) افتراضي", vq + "p افتراضي")]:
-        if lang not in (l, "both"): continue
-        if want not in t: bad.append("%s doesn't say '%s'" % (f, want))
-        bad += ["%s says '%s', the app's default is %sp" % (f, m.group(0), vq) for m in re.finditer(rx, t) if re.fullmatch(r"\d{3,4}p|4K", m.group(1)) and m.group(1) != vq + "p"]
+    for l, rx in WANT.items():
+        if lang in (l, "both") and not re.search(rx, t, re.I): bad.append("%s doesn't say '%s'" % (f, rx))
 for l, d in ext_desc.items():
     bad += ["the extension's description (%s): '%s'" % (l, h) for h in said(d)]
     if d not in DOC("docs/STORE.md"): bad.append("docs/STORE.md's short description (%s) isn't the extension's own" % l)
     if len(d) > 132: bad.append("the extension's description (%s) is over 132 characters" % l)
 ok = not bad
-print(("PASS " if ok else "FAIL ") + "the docs promise the quality the app starts with (DefaultVq, %sp), best quality only as a choice" % vq + ("" if ok else "\n   " + "\n   ".join(bad)))
+print(("PASS " if ok else "FAIL ") + "the docs promise the quality the app starts with (DefaultVq, %s): the best the site has" % vq + ("" if ok else "\n   " + "\n   ".join(bad)))
 fails += not ok
 # [tray] One rights line and one channel: the exe's copyright (Program.Rights) names the holder as README, README.ar and
 # AGENTS do, and the release title takes its label from Program.Channel (release.yml reads it; no second copy there).

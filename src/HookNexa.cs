@@ -3929,24 +3929,25 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
 {
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
 
-    // The first-run video quality: 1080p, where sites still offer H.264 + AAC, so the MP4 plays on every phone, TV, editor
-    // and chat app at a sensible size; "Best quality" (4K, often VP9/AV1, a 10-minute video ~1.5 GB) stays one choice away.
-    internal const string DefaultVq = "1080";
+    // The first-run video quality: the best the site has (the owner's decision). "Download video" in the window asks first
+    // (QualityDialog), with what each quality weighs; downloads from the browser take this one without a question.
+    internal const string DefaultVq = "best";
     // what a new user gets (LoadSettings with nothing stored): it plays everywhere, nothing extra is fetched or asked
     const string DefaultVf = "mp4", DefaultAf = "best", DefaultAb = "best", DefaultSubs = "off";
     internal static string DefaultsForTest() { return DefaultVq + " " + DefaultVf + " " + DefaultAf + " " + DefaultAb + " " + DefaultSubs; }
     internal static string[] VqCodesForTest { get { return VqCodes; } }
     static readonly string[] VqCodes = { "best", "2160", "1440", "1080", "720", "480", "360", "240", "144", "smallest" };
-    static readonly string[] VqNamesAr = { Loc.T("أفضل جودة", "Best quality"), "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p", Loc.T("أصغر حجم", "Smallest size") };
+    // (made when asked for: a list made before the language was known would keep the other one)
+    static string[] VqNamesAr { get { return new[] { Loc.T("أفضل جودة", "Best quality"), "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p", Loc.T("أصغر حجم", "Smallest size") }; } }
     static readonly string[] VqNamesEn = { "Best quality", "2160p (4K)", "1440p", "1080p", "720p", "480p", "360p", "240p", "144p", "Smallest size" };
     static string[] VqNames { get { return Loc.Lang == 1 ? VqNamesEn : VqNamesAr; } }
     static readonly string[] VFormats = { "mp4", "mkv", "webm", "mov", "avi" };
     static readonly string[] AFormats = { "best", "mp3", "m4a", "opus", "wav", "flac", "aac", "ogg" };
-    static readonly string[] AfNamesAr = { Loc.T("الأصلي", "Original"), "MP3", "M4A", "OPUS", "WAV", "FLAC", "AAC", "OGG" };
+    static string[] AfNamesAr { get { return new[] { Loc.T("الأصلي", "Original"), "MP3", "M4A", "OPUS", "WAV", "FLAC", "AAC", "OGG" }; } }
     static readonly string[] AfNamesEn = { "Original", "MP3", "M4A", "OPUS", "WAV", "FLAC", "AAC", "OGG" };
     static string[] AfNames { get { return Loc.Lang == 1 ? AfNamesEn : AfNamesAr; } }
     static readonly string[] AbCodes = { "best", "320", "256", "192", "128", "96" };
-    static readonly string[] AbNamesAr = { Loc.T("أفضل جودة", "Best quality"), "320K", "256K", "192K", "128K", "96K" };
+    static string[] AbNamesAr { get { return new[] { Loc.T("أفضل جودة", "Best quality"), "320K", "256K", "192K", "128K", "96K" }; } }
     static readonly string[] AbNamesEn = { "Best quality", "320K", "256K", "192K", "128K", "96K" };
     static string[] AbNames { get { return Loc.Lang == 1 ? AbNamesEn : AbNamesAr; } }
 
@@ -4081,7 +4082,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     LinkLabel actionLink, detailsLink, reportLink, updateLink;
     Picker vqCb, vfCb, afCb, abCb, subsCb, subsLangCb;
     Label subsLangLbl;
-    Switch thumbCk, noAudioCk, popupCk, compressCk, gifCk, trayCk, explorerCk, clipCk;
+    Switch thumbCk, noAudioCk, popupCk, compressCk, gifCk, trayCk, explorerCk, clipCk, askCk;
     // the link on the clipboard is read by itself (at start and each time the window comes forward) only while this is
     // on; it is on unless the user turned it off. Nothing read there leaves the PC. The Paste button always works.
     internal static bool ClipOn(Dictionary<string, string> d) { string v; return !d.TryGetValue("clipboard", out v) || v != "0"; }
@@ -4700,7 +4701,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         };
         urlBox.TextChanged += delegate { urlHint.Visible = urlBox.TextLength == 0; };
         urlBox.Controls.Add(urlHint);
-        urlBox.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; StartDownload(false); } };
+        urlBox.KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; askNext = true; StartDownload(false); } };
         urlFrame.Controls.Add(urlBox);
         urlBox.GotFocus += delegate { urlFrame.Focused2 = true; urlFrame.Invalidate(); };
         urlBox.LostFocus += delegate { urlFrame.Focused2 = false; urlFrame.Invalidate(); };
@@ -4717,7 +4718,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         act.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));   // playlist row's width from the cards (Windows, F8)
         videoBtn = new Tile { Glyph = 0, Fill = Theme.Accent, Ink = Theme.OnAccent, Dock = DockStyle.Fill, Height = 62, Margin = new Padding(0, 0, 0, 0) };
         audioBtn = new Tile { Glyph = 1, Fill = Theme.Accent2, Ink = Theme.OnAccent2, Dock = DockStyle.Fill, Height = 62, Margin = new Padding(8, 0, 0, 0) };
-        videoBtn.Click += delegate { StartDownload(false, imageLink != null && imageLink == Util.CleanUrls(urlBox.Text) ? "image" : null); };
+        videoBtn.Click += delegate { askNext = true; StartDownload(false, imageLink != null && imageLink == Util.CleanUrls(urlBox.Text) ? "image" : null); };
         audioBtn.Click += delegate { StartDownload(true); };
         act.Controls.Add(videoBtn, 0, 0);
         act.Controls.Add(audioBtn, 1, 0);
@@ -4725,7 +4726,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         act.RowStyles.Add(new RowStyle(SizeType.AutoSize));       // never to the quieter playlist row under them
         // a playlist link: one more action on its own full-width row under the two cards (the cards keep their width)
         listBtn = new Pill(Lists.WholeLabel(0)) { Fill = Theme.Card, MinimumSize = new Size(0, 40), Dock = DockStyle.Fill, Margin = new Padding(0, 8, 0, 0), Visible = false };
-        listBtn.Click += delegate { forcePlaylist = 1; StartDownload(false); };   // one click: every item of the list
+        listBtn.Click += delegate { forcePlaylist = 1; askNext = true; StartDownload(false); };   // one click: every item of the list
         act.Controls.Add(listBtn, 0, 1);
         act.SetColumnSpan(listBtn, 2);
         dl.Controls.Add(act, 0, 1);
@@ -4841,7 +4842,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         clipCk = new Switch(Loc.T("لصق الرابط المنسوخ تلقائيًا", "Paste a copied link by itself"));
         full(Pair(explorerCk, clipCk));
         full(TraySettings());   // [tray] Stay in the system tray | Keep working when closed (or, while it stays, Start with Windows)
-        full(Single(popupCk));   // [tray] alone on its row, from the same left edge as the switches above
+        askCk = new Switch(Loc.T("السؤال عن الجودة قبل التنزيل", "Ask for the quality first"));
+        full(Pair(popupCk, askCk));
 
         // language, then "Downloads at once" on the same line when it fits (else on its own line)
         var arBtn = new Pill("العربية") { Fill = Theme.Bg, Selected = Loc.Lang == 0, Margin = new Padding(0, 2, 6, 2) };
@@ -4932,7 +4934,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             c.SelectedIndexChanged += delegate { UpdateTiles(); SaveSettings(); };
         foreach (Picker c in new[] { subsCb, subsLangCb })
             c.SelectedIndexChanged += delegate { UpdateTiles(); SaveSettings(); };
-        foreach (Switch c in new[] { thumbCk, noAudioCk, popupCk, compressCk, gifCk, trayCk, explorerCk, clipCk })
+        foreach (Switch c in new[] { thumbCk, noAudioCk, popupCk, compressCk, gifCk, trayCk, explorerCk, clipCk, askCk })
             c.CheckedChanged += delegate { UpdateTiles(); SaveSettings(); };
         explorerCk.CheckedChanged += delegate
         {   // "HookNexa" in the right-click menu of video, sound and picture files in Windows (not the browser's menu)
@@ -5718,6 +5720,28 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                 Press(f.SkipButton);
                 check(lang + ", Uninstall feedback: Skip closes and opens nothing", Util.Launched.Count == 0 && !f.Visible);
             }
+            // the quality question, as tall as it gets: every line of a 8K video
+            using (var f = new QualityDialog(SampleQualities(true), 0, "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film", VqCodes, VqNames))
+            {
+                f.Show(); for (int k = 0; k < 3; k++) Application.DoEvents();
+                var bad = LayoutProblems(f); int h0 = f.Height;
+                foreach (string s in bad) Console.WriteLine("  " + lang + ", quality question: " + s);
+                bool best = f.Selected == 0 && f.Rows[0].On && f.AlwaysCode == "best";
+                Press(f.Rows[4]); Application.DoEvents(); bad.AddRange(LayoutProblems(f));
+                bool one = f.Selected == 4 && f.Rows[4].On && !f.Rows[0].On && f.AlwaysCode == "1080" && f.Always.Text.EndsWith("1080p") && f.Height == h0;
+                Press(f.Go);
+                check(lang + ", quality question: every text fits, it fits a low screen (" + h0 + " px), the choice moves without the window jumping (" + bad.Count + " problems, " + best + ", " + one + ")",
+                      bad.Count == 0 && h0 <= 700 && best && one && f.DialogResult == DialogResult.OK && !f.Visible);
+            }
+            {   // asked from the window's own button only; the browser's downloads and a switched-off question start at once
+                bool wasAsk = askCk.Checked; string wasVq = jobVq; int at = vqCb.SelectedIndex; Util.Launched.Clear();
+                vqCb.SelectedIndex = IndexOf(VqCodes, "1080"); string got = AskQuality(SampleQualities(false), "x");
+                bool preset = got == "1080" && Util.Launched.Contains("ask quality");
+                vqCb.SelectedIndex = at; askCk.Checked = true; UpdateTiles();
+                jobVq = "480"; bool used = BuildArgs(false).Exists(delegate (string a) { return a != null && a.Contains("res:480"); }); jobVq = null;
+                askCk.Checked = wasAsk; jobVq = wasVq; UpdateTiles();
+                check(lang + ", quality question: starts at the quality in Settings (" + preset + "), and the chosen one is what the engine is asked for (" + used + ")", preset && used);
+            }
             Util.Dry = wasDry;
         }
         Location = UpperCenter();
@@ -5802,6 +5826,17 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     // ---- The README pictures: each screen is set up with sample content, then a marker file tells the script
     // (tests/shots.py) to photograph the window. Nothing is downloaded or changed.
     public static string ShotsDir;
+    static List<Quality> SampleQualities(bool all)
+    {
+        var r = new List<Quality>(); int[] res = { 4320, 2160, 1440, 1081, 1080, 720, 480, 360, 240, 144 }; long[] mb = { 2900, 1180, 540, 0, 312, 171, 78, 43, 21, 11 };
+        for (int i = all ? 0 : 1; i < res.Length; i++)
+        {
+            if (res[i] == 1081 && !all) continue;
+            r.Add(new Quality { Res = res[i], Code = res[i].ToString(CultureInfo.InvariantCulture), Name = (res[i] == 1081 ? 1080 : res[i]) + "p" + (res[i] == 4320 ? " (8K)" : res[i] == 2160 ? " (4K)" : "") + (res[i] >= 720 && res[i] != 1080 ? "  \u00b7  60 fps" : ""), Bytes = mb[i] * 1024 * 1024, Newer = res[i] > 1100 });
+        }
+        return r;
+    }
+
     void RunShots()
     {
         Util.Dry = true;
@@ -5824,10 +5859,13 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             urlBox.Text = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
             SetBusy(true);
             OnLine("[ED]  42.6%|4.1MiB/s|00:35|NA|NA|" + title);
-            ShowLink("cancel", Loc.T("إلغاء", "Cancel"));
+            ShowLink("cancel", Loc.T("إلغاء", "Cancel")); ShowPause(true);
         });
+        QualityDialog ask = null;
+        shot("quality", delegate { ask = new QualityDialog(SampleQualities(false), 0, title, VqCodes, VqNames) { StartPosition = FormStartPosition.Manual, Location = Location }; Hide(); ask.Show(); });
         shot("done", delegate
         {
+            ask.Dispose(); Show();
             SetBusy(false);
             bar.Marquee = false; bar.Fill = Theme.Ok; bar.Value = 1000;
             nowLabel.Text = title; nowLabel.Visible = true;
@@ -6706,7 +6744,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
 
     void UpdateTiles()
     {
-        string vq = VqNames[Math.Max(0, vqCb.SelectedIndex)];
+        string vq = askCk.Checked ? Loc.T("تختار الجودة", "Choose the quality") : VqNames[Math.Max(0, vqCb.SelectedIndex)];
         string vsub = vq + "  ·  " + VFormats[Math.Max(0, vfCb.SelectedIndex)].ToUpperInvariant();
         if (noAudioCk.Checked) vsub += Loc.T("  ·  بلا صوت", "  ·  no sound");
         if (compressCk.Checked && vfCb.SelectedIndex <= 2) vsub += "  ·  AV1";   // what the file will be, not "MP4" alone
@@ -6925,6 +6963,104 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         catch (Exception e) { string m = e.Message; UI(delegate { Log(exeName + ": " + m); }); return null; }
     }
 
+    // ---- "Download video" in the window asks for the quality: the link is read once (yt-dlp -J), its real qualities are shown
+    // from the best to the lowest with their sizes, and the download goes on from what was read (--load-info-json; if the
+    // site refuses those addresses, yt-dlp reads the link again by itself).
+    internal const string InfoName = "info.json";
+    bool askNext;                 // set by the window's own buttons just before StartDownload
+    bool askThis, askLeft;        // this download still has to ask; the question couldn't be asked (nothing was read)
+    string jobVq;                 // the quality chosen for this download (a VqCodes code or a height), or null: the one in Settings
+    string nextVq, nextVqFor;     // ...for the next StartDownload (of that link; null: whatever it is)
+    string infoFile;              // what was read of the link, in the job folder
+    static string TestPick { get { return Environment.GetEnvironmentVariable("HOOKNEXA_PICK"); } }
+
+    void ForgetInfo() { if (infoFile != null) try { File.Delete(infoFile); } catch { } infoFile = null; }
+
+    void ProbeQualities()
+    {
+        fetching = true;
+        SetBusy(true);
+        SetStatus(Loc.T("جارٍ قراءة الجودات المتاحة…", "Reading the available qualities…"), Theme.Text);
+        var a = new List<string> { "-J", "--no-playlist", "--no-warnings" };
+        if (SubMode != "off") a.AddRange(new[] { "--write-subs", "--write-auto-subs" });   // else YouTube's automatic ones aren't in what is read
+        if (referer != null && currentUrls != referer) a.AddRange(new[] { "--referer", referer });
+        AddCookies(a);
+        a.Add("--"); a.Add(currentUrls);
+        string file = Path.Combine(jobDir, InfoName), fmt = VFormats[vfCb.SelectedIndex]; bool silent = noAudioCk.Checked;
+        var t = new System.Threading.Thread(delegate ()
+        {
+            int code; string title = ""; bool list = false; List<Quality> found = null;
+            string o = RunEngine("yt-dlp.exe", a, 90000, out code) ?? "";
+            if (code == 0)
+                try
+                {
+                    var d = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 128 * 1024 * 1024 }.Deserialize<Dictionary<string, object>>(o);
+                    list = d.ContainsKey("entries");
+                    if (d.ContainsKey("title")) title = d["title"] as string ?? "";
+                    found = list ? null : Quality.Read(d, fmt, silent);
+                    if (!list) File.WriteAllText(file, o, new UTF8Encoding(false));
+                }
+                catch (Exception e) { found = null; string m = e.Message; UI(delegate { Log("qualities: " + m); }); }
+            UI(delegate
+            {
+                if (cancelRequested) { fetching = false; SetBusy(false); AfterCancel(); return; }
+                infoFile = found != null && File.Exists(file) ? file : null;
+                askLeft = found == null && !list;   // (its error comes from the download itself, and Retry asks then)
+                string pick = null;
+                if (list) found = Quality.Fixed(VqCodes, VqNames);   // a page with several videos: the same question as for a list
+                if (found != null && found.Count > 0) Log("Qualities: " + string.Join(", ", found.ConvertAll(delegate (Quality x) { return x.Name + (x.Bytes > 0 ? " " + Units.Size(x.Bytes) : ""); }).ToArray()));
+                if (found != null && found.Count > 1)
+                {
+                    pick = AskQuality(found, title);
+                    if (pick == null) { fetching = false; SetBusy(false); NothingWanted(); return; }
+                }
+                fetching = false;
+                SetBusy(false);
+                if (pick != null) { jobVq = pick; Jobs.SetVq(jobId, pick); Log("Chosen quality: " + pick); }
+                RunYtDlp();
+            });
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    // The question. Busy meanwhile: links from the browser wait in the queue. null: the user wants nothing.
+    string AskQuality(List<Quality> rows, string title)
+    {
+        int at = Quality.Start(rows, VqCodes[Math.Max(0, vqCb.SelectedIndex)]);
+        if (Path.DirectorySeparatorChar == '/' && TestPick != null) { var hit = rows.Find(delegate (Quality q) { return q.Name.StartsWith(TestPick); }); return hit == null ? null : hit.Code; }
+        if (Util.Dry || UiTest) { Util.Launched.Add("ask quality"); return rows[at].Code; }
+        bool was = fetching; fetching = true; SetBusy(true); messageOpen = true;
+        SetStatus(Loc.T("اختر الجودة.", "Choose the quality."), Theme.Text);
+        try
+        {
+            Reveal(); BringToFrontNow();
+            using (var d = new QualityDialog(rows, at, title, VqCodes, VqNames))
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return null;
+                if (d.Always.Checked)
+                {   // from now on without the question: this quality becomes the one in Settings
+                    vqCb.SelectedIndex = Math.Max(0, IndexOf(VqCodes, d.AlwaysCode));
+                    askCk.Checked = false;
+                }
+                return rows[d.Selected].Code;
+            }
+        }
+        finally { messageOpen = false; fetching = was; SetBusy(was); }
+    }
+
+    // The question was closed: nothing was downloaded, nothing stays.
+    void NothingWanted()
+    {
+        ForgetInfo();
+        if (jobId != null) { Jobs.Remove(jobId); DeleteJobDirLater(Jobs.DirFor(jobDest, jobId)); }   // (jobDir may still be the one before)
+        nextVq = null;
+        bar.Reset();
+        Progress("cancelled", 0, "", "");
+        SetStatus(Loc.T("لم يُنزَّل شيء.", "Nothing was downloaded."), Theme.Muted);
+        if (queue.Count > 0) UI(RunNextInQueue); else ExitWhenIdle(3000);
+    }
+
     void ProbeLanguage()
     {
         fetching = true;
@@ -6937,7 +7073,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                                    "--print", "%(language)s", "--print", "%(subtitles)j", "--print", "%(requested_subtitles)j" };
         if (referer != null && currentUrls != referer) a.AddRange(new[] { "--referer", referer });
         AddCookies(a);
-        a.Add("--"); foreach (string u in currentUrls.Split(' ')) if (u.Length > 0) a.Add(u);   // "--": a link can never be read as an option; one argument per link
+        if (infoFile != null) { a.Add("--load-info-json"); a.Add(infoFile); }   // read already
+        else a.Add("--"); if (infoFile == null) foreach (string u in currentUrls.Split(' ')) if (u.Length > 0) a.Add(u);   // "--": a link can never be read as an option; one argument per link
         var t = new System.Threading.Thread(delegate ()
         {
             int code;
@@ -8939,6 +9076,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         explorerCk.Checked = !d.TryGetValue("explorer", out v) || v == "1";
         clipCk.Checked = ClipOn(d);
         noAudioCk.Checked = d.TryGetValue("noaudio", out v) && v == "1";
+        askCk.Checked = !d.TryGetValue("askq", out v) || v == "1";
         compressCk.Checked = d.TryGetValue("compress", out v) && v == "1";
         thumbCk.Checked = !d.TryGetValue("thumb", out v) || v == "1";
         dirBox.Text = SaveFolder.From(d);
@@ -8971,6 +9109,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         d["explorer"] = explorerCk.Checked ? "1" : "0";
         d["clipboard"] = clipCk.Checked ? "1" : "0";
         d["noaudio"] = noAudioCk.Checked ? "1" : "0";
+        d["askq"] = askCk.Checked ? "1" : "0";
         d["compress"] = compressCk.Checked ? "1" : "0";
         d["thumb"] = thumbCk.Checked ? "1" : "0";
         if (sessionDir != null && dirBox.Text == sessionDir)
@@ -9038,7 +9177,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         }
         else
         {
-            string q = VqCodes[vqCb.SelectedIndex], fmt = VFormats[vfCb.SelectedIndex];
+            string q = jobVq ?? VqCodes[vqCb.SelectedIndex], fmt = VFormats[vfCb.SelectedIndex];
             bool smallest = q == "smallest", videoOnly = noAudioCk.Checked;
             if (videoOnly)
             {
@@ -9507,6 +9646,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         try { code = proc.ExitCode; } catch { }
         proc = null;
         if (batchFile != null) { try { File.Delete(batchFile); } catch { } batchFile = null; }
+        if (runMode == "download" || runMode == "cancel" || runMode == "pause") ForgetInfo();   // its addresses don't last
         SetBusy(false);
         actionLink.Visible = false;
         if (runMode == "compress") { CompressFinished(code); return; }
@@ -9712,6 +9852,8 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         autoRetries = 0;   // asked again (by the user or after an update): the automatic retries start over
         forcePlaylist = jobPlaylist ? 1 : 0;
         nextSection = jobSection;
+        nextVq = jobVq; nextVqFor = NormalizeLinks(Util.CleanUrls(urlBox.Text));
+        askNext = jobVq == null && askLeft;
         StartDownload(lastAudio, lastKind);
     }
 
@@ -9848,8 +9990,10 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
 
     void StartDownload(bool audio, string kind = null)
     {
+        bool ask = askNext && askCk.Checked && !audio && (kind == null || kind == "video"); askNext = false;
         if (Busy) return;
         long asked = jobAsked; jobAsked = 0;
+        if (Path.DirectorySeparatorChar == '/' && TestPick != null) ask = !audio && resumeId == null;   // tests/quality_test.py
         linkInHand = false;
         string urls = Util.CleanUrls(urlBox.Text);
         if (urls.Length == 0)
@@ -9893,10 +10037,20 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         probedLang = null; probedFirstSub = null; langProbed = false; subPlan = null; subTry = 0; subsNote = "";
         keepJobDir = false;
         if (jobSection != null) jobPlaylist = false;   // a part is of one video
+        ForgetInfo(); askLeft = false;
+        askThis = ask && jobSection == null;
+        if (askThis && (jobPlaylist || urls.IndexOf(' ') >= 0))
+        {   // a list, or several links: one question for all of them, before anything is read
+            askThis = false;
+            string all = AskQuality(Quality.Fixed(VqCodes, VqNames), "");
+            if (all == null) { forcePlaylist = -1; NothingWanted(); return; }
+            nextVq = all; nextVqFor = urls;
+        }
         if (jobPlaylist && !resuming && listOkUrls != urls) { ProbeList(urls, audio, kind); return; }   // how many items? (asked first when many)
+        jobVq = nextVq != null && (nextVqFor == null || nextVqFor == urls) ? nextVq : null; nextVq = null; nextVqFor = null;
         try { jobDir = Jobs.Prepare(jobDest, jobId); }
         catch (Exception e) { jobDir = null; Log("save folder: " + e.Message); Problem(Loc.T("لا يمكن استخدام مجلد الحفظ: ", "Can't use the download folder: ") + Util.Human(e)); return; }
-        Jobs.Put(jobId, urls, audio ? "audio" : (kind ?? "video"), jobDest, referer, jobPlaylist, jobSection, jobStart);   // remembered until it finishes or is deleted
+        Jobs.Put(jobId, urls, audio ? "audio" : (kind ?? "video"), jobDest, referer, jobPlaylist, jobSection, jobStart, jobVq);   // remembered until it finishes or is deleted
         cardAction = "";
         savedFiles.Clear();
         reported.Clear();
@@ -10281,6 +10435,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
 
     void RunYtDlp()
     {
+        if (askThis) { askThis = false; if (currentUrls.IndexOf(' ') < 0) { ProbeQualities(); return; } }
         if (!lastAudio && !langProbed && !makeGif && !noSubs && !jobPlaylist && currentUrls.IndexOf(' ') < 0 && (SubMode == "orig" || (SubMode != "off" && Lists.AnyTube(currentUrls))))
         {
             langProbed = true;
@@ -10288,10 +10443,14 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             return;
         }
         ytTried = true;
-        batchFile = Path.Combine(Path.GetTempPath(), "hooknexa_" + Guid.NewGuid().ToString("N") + ".txt");
-        File.WriteAllText(batchFile, currentUrls.Replace(' ', '\n') + "\n", new UTF8Encoding(false));
         var a = BuildArgs(lastAudio);
-        a.Add("-a"); a.Add(batchFile);
+        if (infoFile != null) { a.Add("--load-info-json"); a.Add(infoFile); }
+        else
+        {
+            batchFile = Path.Combine(Path.GetTempPath(), "hooknexa_" + Guid.NewGuid().ToString("N") + ".txt");
+            File.WriteAllText(batchFile, currentUrls.Replace(' ', '\n') + "\n", new UTF8Encoding(false));
+            a.Add("-a"); a.Add(batchFile);
+        }
         runMode = "download";
         SetStatus(Loc.T("جارٍ البدء…", "Starting…"), Theme.Text);
         if (!StartProcess(a)) runMode = "";
@@ -10547,7 +10706,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
             {
                 string n = Path.GetFileName(f).ToLowerInvariant();
-                if (n == "done.txt" || n == "gallery-dl.json" || n == "archive.txt") continue;   // archive.txt: HookNexa's list of items already on disk
+                if (n == "done.txt" || n == "gallery-dl.json" || n == "archive.txt" || n == InfoName) continue;   // archive.txt: HookNexa's list of items already on disk
                 if (new FileInfo(f).Length > 0) return true;
             }
         }
@@ -10586,9 +10745,12 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         settingUrl = true; urlBox.Text = e.Url; settingUrl = false;
         referer = e.Referer;
         nextSection = e.Section;
+        nextVq = e.Vq; nextVqFor = null;
+        askNext = e.Vq == null && e.Id == jobId && askLeft;   // the connection dropped before the question could be asked
         resumeId = e.Id;
         forcePlaylist = e.Playlist ? 1 : 0;
         StartDownload(e.Mode == "audio", e.Mode == "audio" ? null : e.Mode);
+        nextVq = null;
     }
 
     void ResumeLatest()
@@ -11364,8 +11526,24 @@ static class SelfTest
                     Check("U1: a file download says '8 parts at once' (plain words, not 'connections'), Arabic counted forms",
                           pe == "8 parts at once" && pa == "8 \u0623\u062C\u0632\u0627\u0621 \u0645\u0639\u064B\u0627" && p11.StartsWith("11 \u062C\u0632\u0621\u064B\u0627"));
                 }
-                Check("U3: the first-run video quality is 1080p (H.264 MP4 that plays everywhere), Best quality stays a choice",
-                      MainForm.DefaultVq == "1080" && Array.IndexOf(MainForm.VqCodesForTest, "1080") >= 0 && Array.IndexOf(MainForm.VqCodesForTest, "best") >= 0);
+                Check("U3: the first-run video quality is the best the site has, 1080p stays a choice",
+                      MainForm.DefaultVq == "best" && Array.IndexOf(MainForm.VqCodesForTest, "1080") >= 0 && Array.IndexOf(MainForm.VqCodesForTest, "best") >= 0);
+                {   // the quality question: the lines, their sizes, the first choice, what "don't ask again" keeps
+                    string fs = "{\"duration\":100,\"formats\":[{\"format_id\":\"sb0\",\"vcodec\":\"none\",\"acodec\":\"none\",\"ext\":\"mhtml\",\"height\":90,\"width\":160},"
+                        + "{\"vcodec\":\"none\",\"acodec\":\"opus\",\"tbr\":130,\"filesize\":1600000},{\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\",\"tbr\":129,\"filesize\":1500000,\"language_preference\":10},{\"vcodec\":\"none\",\"acodec\":\"mp4a.40.2\",\"tbr\":300,\"filesize\":9500000,\"language_preference\":-1},"
+                        + "{\"vcodec\":\"avc1.64\",\"acodec\":\"mp4a.40.2\",\"width\":640,\"height\":360,\"filesize\":4000000,\"format_note\":\"360p\"},{\"vcodec\":\"avc1.64\",\"acodec\":\"none\",\"width\":1920,\"height\":804,\"fps\":24,\"filesize\":30000000,\"format_note\":\"1080p\"},"
+                        + "{\"vcodec\":\"av01.0\",\"acodec\":\"none\",\"width\":1920,\"height\":804,\"fps\":24,\"filesize\":15000000,\"format_note\":\"1080p\"},{\"vcodec\":\"vp9\",\"acodec\":\"none\",\"width\":3840,\"height\":1608,\"fps\":60,\"tbr\":8000,\"format_note\":\"2160p60\"}]}";
+                    var qd = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(fs);
+                    var qs = Quality.Read(qd, "mp4", false); string got = string.Join(" | ", qs.ConvertAll(delegate (Quality q) { return q.Name + "/" + q.Code + "/" + q.Bytes + (q.Newer ? "/new" : ""); }).ToArray());
+                    Check("quality question: one line for each quality, the best first, with the sizes of the picture and its own sound (" + got + ")",
+                          got == "2160p (4K)  \u00b7  60 fps/1608/101500000/new | 1080p/804/31500000 | 360p/360/4000000");
+                    var up = Quality.Read(new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>("{\"formats\":[{\"vcodec\":\"avc1\",\"width\":1080,\"height\":1920},{\"vcodec\":\"avc1\",\"width\":608,\"height\":1080},{\"vcodec\":\"avc1\",\"width\":486,\"height\":864,\"format_note\":\"480p\"},{\"vcodec\":\"vp9\",\"width\":478,\"height\":850,\"format_note\":\"480p\"}]}"), "mp4", false);
+                    Check("...a standing video's quality is its width, two of one name are one line; no size when the site gives none", up.Count == 3 && up[2].Code == "486" && up[0].Name == "1080p" && up[1].Code == "608" && up[0].Bytes == 0);
+                    string[] vc = MainForm.VqCodesForTest;
+                    Check("...it starts at the quality in Settings or the nearest below it", Quality.Start(qs, "best") == 0 && Quality.Start(qs, "1080") == 1 && Quality.Start(qs, "720") == 2 && Quality.Start(qs, "144") == 2 && Quality.Start(qs, "smallest") == 2);
+                    Check("...'don't ask again' keeps the best for the first line, a height for another", Quality.Always(qs, 0, vc) == "best" && Quality.Always(qs, 1, vc) == "1080" && Quality.Always(qs, 2, vc) == "360");
+                    Check("...only a known code is taken back from the list of downloads", Quality.SafeCode("804") == "804" && Quality.SafeCode("best") == "best" && Quality.SafeCode("1 --exec x") == null && Quality.SafeCode(null) == null && Quality.SafeCode("") == null);
+                }
 Check("M-C: YouTube's bot check never pulls the account by itself: it is recognised, and the user is asked first",
                       MainForm.BotCheck("ERROR: [youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser") && MainForm.BotCheck("Sign in to confirm you\u2019re not a bot")
                       && !MainForm.BotCheck("ERROR: [youtube] abc: Sign in to confirm your age"));
@@ -11623,7 +11801,7 @@ Check("M-C: YouTube's bot check never pulls the account by itself: it is recogni
             Check("section label for file names (no ':')", MainForm.Clock("75.5") == "1m15s" && MainForm.Clock("3725") == "1h02m05s");
 
             // subtitles by language
-            Check("a new user's downloads: 1080p, MP4, the original sound, no subtitles", MainForm.DefaultsForTest() == "1080 mp4 best best off");
+            Check("a new user's downloads: the best quality, MP4, the original sound, no subtitles", MainForm.DefaultsForTest() == "best mp4 best best off");
             Func<string, string> sl = delegate (string c) { return c + ",(?-i:" + c + "-[A-Z0-9].*)," + c + "-orig"; };
             Check("subtitles: Arabic / English / off", MainForm.SubLangs("ar", null, null, null) == sl("ar") && MainForm.SubLangs("en", "fr", "de", "ar") == sl("en") && MainForm.SubLangs("off", "fr", "en", "en") == null);
             Check("subtitles: the video's own language (en-US -> en), unknown -> YouTube's spoken-language captions",
@@ -13009,7 +13187,7 @@ static class Jobs
     static string FilePath { get { return Path.Combine(Paths.Data, "jobs.json"); } }
 
     // Owner: the HookNexa that has it (Program.OwnSpec); null in older lists
-    public class Entry { public string Id, Url, Mode, Dest, Referer, Section, Owner; public bool Playlist; public long Time, Card; }   // Card: the number its page card names it by (MainForm.jobStart)
+    public class Entry { public string Id, Url, Mode, Dest, Referer, Section, Owner, Vq; public bool Playlist; public long Time, Card; }   // Card: the number its page card names it by (MainForm.jobStart)
 
     public static string NewId() { return Guid.NewGuid().ToString("N").Substring(0, 12); }
     public static string DirFor(string dest, string id) { return Path.Combine(Path.Combine(dest, TempName), id); }
@@ -13065,6 +13243,7 @@ static class Jobs
             {
                 var e = new Entry { Id = S(d, "id"), Url = S(d, "url"), Mode = S(d, "mode"), Dest = S(d, "dest"), Referer = S(d, "referer"),
                                     Section = NativeHost.SafeSection(S(d, "section")) };
+                e.Vq = Quality.SafeCode(S(d, "vq"));   // the quality chosen for it: Continue must go on with the same one
                 object o;
                 e.Owner = d.TryGetValue("owner", out o) ? o as string : null;
                 e.Playlist = d.TryGetValue("playlist", out o) && o is bool && (bool)o;
@@ -13088,7 +13267,7 @@ static class Jobs
             var raw = new List<Dictionary<string, object>>();
             foreach (var e in list)
                 raw.Add(new Dictionary<string, object> { { "id", e.Id }, { "owner", e.Owner }, { "url", e.Url }, { "mode", e.Mode }, { "dest", e.Dest },
-                                                         { "referer", e.Referer }, { "playlist", e.Playlist }, { "time", e.Time }, { "section", e.Section }, { "card", e.Card } });
+                                                         { "referer", e.Referer }, { "playlist", e.Playlist }, { "time", e.Time }, { "section", e.Section }, { "card", e.Card }, { "vq", e.Vq } });
             Util.WriteAtomic(FilePath, new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(raw), Util.JsonListValid);   // [tray] never a moment without the list
         }
         catch { }
@@ -13097,14 +13276,14 @@ static class Jobs
     static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds; }
     internal static Action TestBetween;   // --test: runs between reading the list and saving it
 
-    public static void Put(string id, string url, string mode, string dest, string referer, bool playlist, string section = null, long card = 0)
+    public static void Put(string id, string url, string mode, string dest, string referer, bool playlist, string section = null, long card = 0, string vq = null)
     {
         lock (Gate)
         using (Util.Hold(FilePath))   // read and save as one step, between processes too
         {
             var list = Load();
             list.RemoveAll(delegate (Entry e) { return e.Id == id; });
-            list.Add(new Entry { Id = id, Url = url, Mode = mode, Dest = dest, Referer = referer, Playlist = playlist, Section = section, Time = Now(), Owner = Program.OwnSpec, Card = card });
+            list.Add(new Entry { Id = id, Url = url, Mode = mode, Dest = dest, Referer = referer, Playlist = playlist, Section = section, Time = Now(), Owner = Program.OwnSpec, Card = card, Vq = vq });
             if (TestBetween != null) TestBetween();
             Save(list);
         }
@@ -13117,6 +13296,17 @@ static class Jobs
         {
             var list = Load();
             if (list.RemoveAll(delegate (Entry e) { return e.Id == id; }) > 0) Save(list);
+        }
+    }
+
+    public static void SetVq(string id, string vq)
+    {
+        lock (Gate)
+        using (Util.Hold(FilePath))
+        {
+            var list = Load();
+            foreach (var e in list) if (e.Id == id) e.Vq = vq;
+            Save(list);
         }
     }
 
@@ -13927,6 +14117,198 @@ class AskDialog : Form
         }
         catch { }
     }
+}
+
+// One line of the quality question, and how the lines are made from what yt-dlp read (its formats) or, for a list, from the fixed ones.
+class Quality
+{
+    public string Name, Code;   // "1080p", "1080" (what BuildArgs takes: a VqCodes code or a height)
+    public int Res; public long Bytes; public bool Newer;   // Newer: only as VP9 or AV1, which older phones and TVs can't play
+
+    public static string SafeCode(string c) { return c != null && System.Text.RegularExpressions.Regex.IsMatch(c, @"^(best|smallest|\d{2,5})$") ? c : null; }
+
+    public static List<Quality> Fixed(string[] codes, string[] names)
+    {
+        var r = new List<Quality>();
+        for (int i = 0; i < codes.Length; i++) { int n; int.TryParse(codes[i], out n); r.Add(new Quality { Code = codes[i], Name = names[i], Res = n }); }
+        return r;
+    }
+
+    static double Num(Dictionary<string, object> f, string k)
+    {
+        object o; if (!f.TryGetValue(k, out o) || o == null) return 0;
+        try { return Convert.ToDouble(o, CultureInfo.InvariantCulture); } catch { return 0; }
+    }
+    static string Str(Dictionary<string, object> f, string k) { object o; return f.TryGetValue(k, out o) ? o as string ?? "" : ""; }
+    static bool Has(Dictionary<string, object> f, string k) { string c = Str(f, k); return c.Length > 0 && c != "none"; }
+    // the order MP4 downloads prefer (BuildArgs: vcodec:h264): H.264, then the nearest newer one
+    static int Rank(string c) { c = c.ToLowerInvariant(); return c.StartsWith("avc") || c.StartsWith("h264") ? 0 : c.StartsWith("hev") || c.StartsWith("hvc") || c.StartsWith("h265") ? 1 : c.StartsWith("vp9.2") || c.StartsWith("vp09.02") ? 3 : c.StartsWith("vp") ? 2 : c.StartsWith("av01") || c.StartsWith("av1") ? 4 : 0; }
+    static long Size(Dictionary<string, object> f, double seconds)
+    {
+        double b = Num(f, "filesize"); if (b <= 0) b = Num(f, "filesize_approx");
+        if (b <= 0 && seconds > 0) { double t = Num(f, "tbr"); if (t <= 0) t = Num(f, "vbr") + Num(f, "abr"); b = t * 125 * seconds; }
+        return (long)b;
+    }
+
+    // From the best to the lowest, one line for each height the site has. The size is of the file that quality would give
+    // (its picture and the sound with it), as far as the site tells it: an estimate, 0 when unknown.
+    public static List<Quality> Read(Dictionary<string, object> info, string fmt, bool silent)
+    {
+        var r = new List<Quality>();
+        object o; var list = info.TryGetValue("formats", out o) ? o as System.Collections.IEnumerable : null;
+        if (list == null) return r;
+        double seconds = Num(info, "duration"); bool mp4 = fmt == "mp4" || fmt == "mov" || fmt == "avi";
+        var best = new Dictionary<int, Dictionary<string, object>>(); Dictionary<string, object> sound = null;
+        foreach (object x in list)
+        {
+            var f = x as Dictionary<string, object>; if (f == null || Num(f, "preference") < -50) continue;
+            double w = Num(f, "width"), h = Num(f, "height"); bool drm = f.TryGetValue("has_drm", out o) && o is bool && (bool)o;
+            if (drm) continue;
+            if (Str(f, "vcodec") == "none") { if (Has(f, "acodec") && (sound == null || BetterSound(f, sound, mp4))) sound = f; continue; }
+            int res = (int)(w > 0 && h > 0 ? Math.Min(w, h) : h);   // yt-dlp's "res": a standing video's 1080 is its width
+            if (res < 10 || Str(f, "ext") == "mhtml") continue;
+            Dictionary<string, object> old;
+            if (!best.TryGetValue(res, out old) || Better(f, old, mp4)) best[res] = f;
+        }
+        foreach (var kv in best)
+        {
+            var f = kv.Value; int label = kv.Key; var m = System.Text.RegularExpressions.Regex.Match(Str(f, "format_note"), @"^(\d{3,4})p");   // a wide film's 804 lines are "1080p" on YouTube
+            if (m.Success) label = int.Parse(m.Groups[1].Value);
+            long b = Size(f, seconds); if (b > 0 && !silent && sound != null && !Has(f, "acodec")) b += Size(sound, seconds);
+            r.Add(new Quality { Res = kv.Key, Code = kv.Key.ToString(CultureInfo.InvariantCulture), Bytes = b, Newer = Rank(Str(f, "vcodec")) >= 2,
+                                Name = label + "p" + (label == 4320 ? " (8K)" : label == 2160 ? " (4K)" : "") + (Num(f, "fps") > 31 ? "  ·  " + Math.Round(Num(f, "fps")).ToString(CultureInfo.InvariantCulture) + " fps" : "") });
+        }
+        r.Sort(delegate (Quality a, Quality b) { return b.Res.CompareTo(a.Res); });
+        // YouTube calls 486 and 478 lines both "480p": one line, the better of them
+        for (int i = r.Count - 1; i > 0; i--) if (r[i].Name.Split(' ')[0] == r[i - 1].Name.Split(' ')[0]) r.RemoveAt(i);
+        return r;
+    }
+    static bool Better(Dictionary<string, object> a, Dictionary<string, object> b, bool mp4)
+    {
+        double x = Num(a, "fps"), y = Num(b, "fps"); if (x != y) return x > y;
+        int i = Rank(Str(a, "vcodec")), j = Rank(Str(b, "vcodec")); if (i != j) return mp4 ? i < j : i > j;
+        bool p = Num(a, "filesize") > 0, q = Num(b, "filesize") > 0; if (p != q) return p;
+        return Num(a, "tbr") > Num(b, "tbr");
+    }
+    static bool BetterSound(Dictionary<string, object> a, Dictionary<string, object> b, bool mp4)
+    {
+        double x = Num(a, "language_preference"), y = Num(b, "language_preference"); if (x != y) return x > y;
+        bool i = Str(a, "acodec").StartsWith("mp4a"), j = Str(b, "acodec").StartsWith("mp4a"); if (mp4 && i != j) return i;
+        return Num(a, "tbr") > Num(b, "tbr");
+    }
+
+    // the line chosen at first: the quality in Settings, or the nearest below it
+    public static int Start(List<Quality> rows, string code)
+    {
+        for (int i = 0; i < rows.Count; i++) if (rows[i].Code == code) return i;
+        int want; if (!int.TryParse(code, out want)) return code == "smallest" ? rows.Count - 1 : 0;
+        for (int i = 0; i < rows.Count; i++) if (rows[i].Res > 0 && rows[i].Res <= want) return i;
+        return rows.Count - 1;
+    }
+    // "Don't ask again" keeps one of the qualities in Settings: the first line is "the best", another one its own height
+    public static string Always(List<Quality> rows, int at, string[] codes)
+    {
+        if (at == 0) return "best";
+        if (Array.IndexOf(codes, rows[at].Code) >= 0) return rows[at].Code;
+        string r = "2160";
+        foreach (string c in codes) { int n; if (int.TryParse(c, out n) && n >= rows[at].Res) r = c; }   // from high to low: the nearest one not below it
+        return r;
+    }
+}
+
+// One quality in the question: its name, its size, chosen or not.
+class QualityRow : Control
+{
+    protected override AccessibleObject CreateAccessibilityInstance() { return new PressAccessible(this, AccessibleRole.RadioButton, delegate { OnClick(EventArgs.Empty); }, delegate { return on ? AccessibleStates.Checked : AccessibleStates.None; }); }
+    bool on, hover; public string Side;
+    public bool On { get { return on; } set { on = value; Invalidate(); } }
+    public QualityRow(string name, string side)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);   // the arrow keys move the choice (QualityDialog)
+        Text = name; Side = side; AccessibleName = name + (side.Length > 0 ? ", " + side : ""); Cursor = Cursors.Hand; TabStop = false; Size = new Size(340, 34); Margin = new Padding(0, 0, 0, 4);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; bool rtl = RightToLeft == RightToLeft.Yes; float k = Height / 34f;
+        g.Clear(Parent != null ? Parent.BackColor : Theme.Bg); g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Util.Round(new Rectangle(1, 1, Width - 3, Height - 3), (int)(9 * k)))
+        {
+            using (var b = new SolidBrush(Pill.Face(Theme.Card, false, hover))) g.FillPath(b, path);
+            if (on) using (var pen = new Pen(Theme.Accent, 1.5f)) g.DrawPath(pen, path);
+        }
+        int d = (int)(14 * k), x = (int)(12 * k), y = (Height - d) / 2; if (rtl) x = Width - x - d;
+        using (var pen = new Pen(on ? Theme.Accent : Theme.Muted, 1.6f)) g.DrawEllipse(pen, x, y, d, d);
+        if (on) using (var b = new SolidBrush(Theme.Accent)) g.FillEllipse(b, x + d * 0.27f, y + d * 0.27f, d * 0.46f, d * 0.46f);
+        int l = (int)(36 * k), m = (int)(12 * k), side = Side.Length > 0 ? TextRenderer.MeasureText(Side, Font).Width + 4 : 0;
+        var name = rtl ? new Rectangle(m + side, 0, Width - l - m - side, Height) : new Rectangle(l, 0, Width - l - m - side, Height);
+        var size = rtl ? new Rectangle(m, 0, side, Height) : new Rectangle(Width - m - side, 0, side, Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+        // "1080p · 60 fps" is read from the left in Arabic too, at the right end of its place
+        TextRenderer.DrawText(g, Text, Font, name, Theme.Text, flags | TextFormatFlags.EndEllipsis | (rtl ? TextFormatFlags.Right : TextFormatFlags.Left) | Bidi.Reading(Text, rtl && Text.Length > 0 && Text[0] > 0x500));
+        TextRenderer.DrawText(g, Side, Font, size, Theme.Muted, flags | (rtl ? TextFormatFlags.Left : TextFormatFlags.Right) | Bidi.Reading(Side, rtl));
+    }
+}
+
+// "Download video": which quality? The site's own, from the best to the lowest. Enter downloads, Esc leaves, the arrows choose.
+class QualityDialog : Form
+{
+    public readonly List<QualityRow> Rows = new List<QualityRow>();
+    public Pill Go, No; public Switch Always; public int Selected; public string AlwaysCode;
+    readonly List<Quality> list; readonly string[] codes, names; readonly Label note;
+    public QualityDialog(List<Quality> list, int at, string title, string[] codes, string[] names)
+    {
+        this.list = list; this.codes = codes; this.names = names;
+        Text = "HookNexa";
+        AutoScaleDimensions = new SizeF(96f, 96f); AutoScaleMode = AutoScaleMode.Dpi;
+        Util.DarkTitle(this);
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Fonts.Get(10f);
+        RightToLeft = Loc.Rtl ? RightToLeft.Yes : RightToLeft.No; RightToLeftLayout = Loc.Rtl;
+        AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var t = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new Padding(20, 14, 20, 14), BackColor = Theme.Bg };
+        t.Controls.Add(new Label { Text = Loc.T("بأي جودة تريد الفيديو؟", "Which quality do you want?"), Font = Fonts.Get(12f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 4) });
+        if (title.Length > 0) t.Controls.Add(new Label { Text = Bidi.Auto(title), AutoSize = false, AutoEllipsis = true, UseMnemonic = false, ForeColor = Theme.Muted, Size = new Size(340, 22), Margin = new Padding(0, 0, 0, 6) });
+        for (int i = 0; i < list.Count; i++)
+        {
+            int n = i;
+            var row = new QualityRow(list[i].Name, list[i].Bytes > 0 ? Loc.T("نحو ", "about ") + Units.Size(list[i].Bytes) : "");
+            row.Click += delegate { Choose(n); };
+            row.DoubleClick += delegate { Choose(n); Done(DialogResult.OK); };
+            Rows.Add(row); t.Controls.Add(row);
+        }
+        // room for it from the start: the window doesn't jump when the choice moves
+        note = new Label { AutoSize = false, Size = new Size(340, 40), ForeColor = Theme.Muted, Margin = new Padding(0, 2, 0, 2) };
+        if (list.Exists(delegate (Quality q) { return q.Newer; })) t.Controls.Add(note);
+        Always = new Switch("") { MaximumSize = new Size(340, 0), Margin = new Padding(0, 2, 0, 12) };
+        t.Controls.Add(Always);
+        var line = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Margin = new Padding(0) };
+        Go = new Pill(Loc.T("تنزيل", "Download")) { Fill = Theme.Accent, Ink = Theme.OnAccent, Margin = new Padding(0, 0, 8, 0) };
+        No = new Pill(Loc.T("إلغاء", "Cancel")) { Fill = Theme.Card, Margin = new Padding(0) };
+        Go.Click += delegate { Done(DialogResult.OK); };
+        No.Click += delegate { Done(DialogResult.Cancel); };
+        line.Controls.Add(Go); line.Controls.Add(No); t.Controls.Add(line);
+        Controls.Add(t);
+        Choose(at);
+    }
+    void Done(DialogResult r) { DialogResult = r; Close(); }
+    public void Choose(int n)
+    {
+        Selected = Math.Max(0, Math.Min(list.Count - 1, n));
+        for (int i = 0; i < Rows.Count; i++) Rows[i].On = i == Selected;
+        note.Text = list[Selected].Newer ? Loc.T("قد لا تعمل هذه الجودة على بعض الهواتف والتلفازات القديمة.", "Some older phones and TVs can't play this quality.") : "";
+        AlwaysCode = Quality.Always(list, Selected, codes);
+        Always.Text = Loc.T("لا تسألني مجددًا، ونزّل دائمًا بهذه الجودة: ", "Don't ask again; always use: ") + names[Array.IndexOf(codes, AlwaysCode)];
+    }
+    protected override bool ProcessCmdKey(ref Message m, Keys k)
+    {
+        if (k == Keys.Up || k == Keys.Down) { Choose(Selected + (k == Keys.Up ? -1 : 1)); return true; }
+        if (k == Keys.Escape) { Done(DialogResult.Cancel); return true; }
+        return base.ProcessCmdKey(ref m, k);
+    }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Go.Focus(); }
 }
 
 // The crash dialog: what happened in plain words, where the details are, and Report a problem (a prefilled issue in the

@@ -27,7 +27,7 @@ HookNexa adds a **HookNexa** submenu to your right-click menu: Download · Audio
 
 • Right-click a video, a photo or a post — HookNexa saves exactly the one under your cursor, even in posts with several
   photos or videos.
-• Videos in 1080p by default, or the closest the site has; Best quality is one choice away in the app's Settings. Choose MP4, MKV, WEBM, MOV, AVI, or audio as MP3, M4A, OPUS, FLAC, WAV, AAC, OGG.
+• Videos in the best quality the site has, or the one you set. Paste a link in the app and it shows every quality with its size. Choose MP4, MKV, WEBM, MOV, AVI, or audio as MP3, M4A, OPUS, FLAC, WAV, AAC, OGG.
 • Works on the big platforms and on any site that plays a normal video or audio file.
 • A small card in the corner shows the real progress, with Pause, Cancel (and Undo for videos, audio, pictures and posts), then Open and Show in folder when it's done. If the connection drops, it continues by itself.
 • Files you download in the browser (1 MB or more) open in HookNexa, which fetches them over several connections (a file you send to a folder of your own choice stays in the browser); one click in the toolbar menu turns this off.
@@ -46,7 +46,7 @@ Open source (GPL-3.0). No accounts, no tracking, no ads.
 يضيف HookNexa قائمة **HookNexa** إلى قائمة الزر الأيمن: تنزيل · الصوت فقط · جزء من الفيديو… · GIF متحرّك… · اختيار من الصفحة….
 
 • انقر بالزر الأيمن على فيديو أو صورة أو منشور، فيحفظ HookNexa ما تحت المؤشر بعينه، ولو كان في منشور يضم عدة صور أو مقاطع.
-• الفيديو بدقة 1080p افتراضيًا، أو بأقرب دقة يوفّرها الموقع، ويمكنك اختيار «أفضل جودة» من إعدادات التطبيق، مع اختيار الصيغة: MP4 أو MKV أو WEBM أو MOV أو AVI، أو الصوت بصيغة MP3 أو M4A أو OPUS أو FLAC أو WAV أو AAC أو OGG.
+• الفيديو بأفضل جودة يوفّرها الموقع أو بالجودة التي تحددها، وإذا لصقت الرابط في التطبيق عرض لك كل الجودات مع أحجامها، مع اختيار الصيغة: MP4 أو MKV أو WEBM أو MOV أو AVI، أو الصوت بصيغة MP3 أو M4A أو OPUS أو FLAC أو WAV أو AAC أو OGG.
 • يعمل على المنصات الكبيرة وعلى أي موقع يشغّل ملف فيديو أو صوت عاديًا.
 • بطاقة صغيرة في زاوية الصفحة تعرض التقدّم الحقيقي، مع الإيقاف المؤقت والإلغاء (والتراجع عنه للفيديو والصوت والصور والمنشورات)، ثم فتح الملف وإظهاره في المجلد عند الانتهاء. وإن انقطع الاتصال تابع التنزيل تلقائيًا.
 • الملفات التي تنزّلها في المتصفح (من 1 ميغابايت) تُفتح في HookNexa، فينزّلها عبر عدة اتصالات (ويبقى في المتصفح كل ملف تختار مجلده بنفسك)، ويمكن إيقاف ذلك بنقرة من قائمة الإضافة.

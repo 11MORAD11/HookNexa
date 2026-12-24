@@ -5,8 +5,8 @@
 ## Download from the browser
 
 - **Right-click → HookNexa → Download.** Right-click a video, photo, post or story in your browser (which ones: below).
-  A picture is saved at the largest size the page offers (on X, Pinterest, Reddit and GIPHY, HookNexa asks for the original file), a video in 1080p by default
-  or the closest the site has (**Best quality** is one choice away in Settings), a post with all its photos and videos.
+  A picture is saved at the largest size the page offers (on X, Pinterest, Reddit and GIPHY, HookNexa asks for the original file), a video in the **Best quality** the site has
+  (another one can be set in Settings), a post with all its photos and videos.
   In posts with several photos or videos, HookNexa takes the one under your pointer, even through invisible layers.
 - **Browsers:** Chrome, which HookNexa was tried with. Edge, Brave, Opera, Opera GX, Vivaldi and Chromium should work the same way; that isn't confirmed yet. Firefox 140 or newer, not tried yet either, needs the add-on signed by Mozilla: Setup offers it when the release has it, and tells you when it doesn't. Setup doesn't offer other Chromium-based browsers or pre-release channels.
 - **Adding the extension** (once, in Setup or Settings): in the Chromium-based ones a small guide shows four steps, each with
@@ -71,6 +71,11 @@ and **Only files of at least:** sets the size: 1 MB (the default), 10 MB, 50 MB 
 
 ## Video and audio settings (⚙)
 
+<img src="shots/en-quality.png" width="300" alt="Which quality do you want? Each quality of the video with its size">
+
+- **Ask for the quality first** (on unless you turn it off): **Download video** in the app reads the link, then shows every quality the site has for that video, from the best to the
+  lowest, with the size of each when the site tells it. The arrow keys choose, Enter downloads. "Don't ask again" keeps the one you chose. For a playlist it asks once.
+  Downloads from the browser don't ask: they take the quality set here. A quality that some older phones and TVs can't play (above 1080p, usually) says so.
 - **Video:** **Best quality** or a fixed height (2160p (4K) down to 144p); MP4, MKV, WebM, MOV or AVI.
   MP4 prefers H.264 and AAC at the same resolution, so it plays on phones, TVs and editors.
 - **Smaller files: AV1 (newer devices):** videos come as AV1, and the **Download video** button then shows "AV1". **No sound**, next to it, saves the video without sound.
