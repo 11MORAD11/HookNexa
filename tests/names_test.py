@@ -4,7 +4,8 @@
 import os, re, sys, glob
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FILES = [os.path.join(ROOT, p) for p in ["src/HookNexa.cs", "README.md", "README.ar.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
-         "docs/PRIVACY.md", "docs/STORE.md"]] + glob.glob(os.path.join(ROOT, "extension", "*.js")) + glob.glob(os.path.join(ROOT, "extension", "*.html"))
+         "docs/PRIVACY.md", "docs/STORE.md"]] + glob.glob(os.path.join(ROOT, "extension", "*.js")) + glob.glob(os.path.join(ROOT, "extension", "*.html")) \
+        + glob.glob(os.path.join(ROOT, "docs", "**", "index.html"), recursive=True)  # the website
 # action: (the name, [old names that must not be used for it])
 GLOSSARY = {
     "audio only":      ("Audio only / الصوت فقط", [r"Sound only", r"(?<!ال)صوت فقط"]),

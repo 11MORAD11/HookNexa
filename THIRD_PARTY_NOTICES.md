@@ -19,6 +19,7 @@ Each program keeps its own license and copyright.
 | Font | Use | License |
 |---|---|---|
 | [IBM Plex Sans Arabic](https://github.com/IBM/plex) © 2017 IBM Corp. | Arabic interface text, embedded in HookNexa.exe; its Arabic letters, cut out, made WOFF2 and renamed "HookNexa Arabic", in the browser extension (`extension/fonts/`) | [SIL Open Font License 1.1](src/fonts/OFL.txt) |
+| [IBM Plex Sans](https://github.com/IBM/plex) © IBM Corp. | Latin letters on the website (`docs/site/fonts/`), beside the renamed Arabic ones; not in the app | [SIL Open Font License 1.1](docs/site/fonts/OFL.txt) |
 | [Readex Pro](https://github.com/ThomasJockin/readexpro) © 2018 The Readex Pro Project Authors | The Arabic tagline of the Setup window; a static SemiBold (wght 600) instance of the variable font, renamed "Readex Pro SemiBold", embedded in HookNexa.exe | [SIL Open Font License 1.1](src/fonts/ReadexPro-OFL.txt) |
 
 Setup puts these notices, HookNexa's license and both fonts' licenses into `%LOCALAPPDATA%\HookNexa\licences`.
