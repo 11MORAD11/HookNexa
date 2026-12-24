@@ -16,6 +16,7 @@ This file is for AI coding assistants and for people working on the code. `CLAUD
   - Unpacked ID: `ijcahpgjmjnpbfjbinekcabnedhoiegp` (fixed by `key`).
   - Firefox ID: `hooknexa@11morad11.github.io`.
   - Store IDs go into `Setup.StoreIds`.
+- Website: https://11morad11.github.io/HookNexa/ is the `docs/` folder of `main` (GitHub Pages, no workflow): `docs/index.html` (English), `docs/ar/index.html` (Arabic), `docs/site/` (style, the try-it panel, fonts), `docs/sitemap.xml`. The two pages say the same; they claim no more than the README, and change with it.
 - Engines in `engine\`: yt-dlp, gallery-dl, ffmpeg/ffprobe (shared build), deno; qpdf only after the user asks for it on the Merge page (`Pins.OnDemand`).
 - App data: `%APPDATA%\HookNexa`.
 - **What has been tried by hand** (Windows 11, 2026-12-23): Setup over an installed older build; Chrome with the unpacked extension: an ordinary 11 MB file handed over and finished; a 1080p YouTube video; Convert, Compress and Merge from Arabic file names, the PDF tool, Arabic subtitles of a YouTube Short, the File Explorer and Stay in the system tray switches, and Chrome's right-click menu with the page card (two downloads, the first cancelled; Save link as… into another folder). **Not yet:** the toolbar menu, Edge and every other browser, Firefox, a fresh Setup with no earlier HookNexa, Uninstall, Windows 10. The documents claim no more than this (`TRIED` in `tests/names_test.py`): when something has been tried, change this line, `TRIED` and the documents together.
