@@ -265,7 +265,8 @@ q = dict(size=MB, seed=81); u, k = url("disk.iso", **q)
 state, prog, d, lst = app(u, "--start", "video")
 ok("a link ending in .iso goes straight to the file list (1 request: no extra question to the server)",
    state == "done" and sha(saved(d)[0]) == expect(q) and st(k)["requests"] <= 2, (state, st(k)["requests"]))
-HONEST = "HookNexa/1.0.0 (+https://github.com/11MORAD11/HookNexa)"
+VERSION = re.search(r'public const string Version = "([^"]+)"', open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "HookNexa.cs"), encoding="utf-8-sig").read()).group(1)
+HONEST = "HookNexa/" + VERSION + " (+https://github.com/11MORAD11/HookNexa)"
 ok("F2: a link given to HookNexa is fetched with an honest User-Agent naming HookNexa and its page (%s)" % sorted(set(st(k)["agents"])),
    set(st(k)["agents"]) == {HONEST}, st(k)["agents"])
 q = dict(size=MB, seed=97, needbrowser="1"); u, k = url("guarded.zip", **q)
