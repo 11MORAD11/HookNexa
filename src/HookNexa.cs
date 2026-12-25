@@ -8032,8 +8032,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                     byte[] data;
                     using (var st = e.Open()) using (var ms = new MemoryStream()) { st.CopyTo(ms); data = ms.ToArray(); }
                     string full = e.FullName.Replace('\\', '/'), x = Path.GetExtension(full).ToLowerInvariant();
+                    x = x == ".jpg" ? ".jpg" : x == ".jpeg" ? ".jpeg" : x == ".png" ? ".png" : "";   // from this list, never from the document: it names a temporary file
                     bool media = full.StartsWith("word/media/", StringComparison.OrdinalIgnoreCase) || full.StartsWith("ppt/media/", StringComparison.OrdinalIgnoreCase) || full.StartsWith("xl/media/", StringComparison.OrdinalIgnoreCase);
-                    if (media && data.Length >= 64 * 1024 && (x == ".jpg" || x == ".jpeg" || x == ".png"))
+                    if (media && data.Length >= 64 * 1024 && x.Length > 0)
                     {
                         byte[] smaller = ShrinkPicture(data, x, small);
                         if (smaller != null && smaller.Length < data.Length * 0.9) { data = smaller; shrunk++; }
