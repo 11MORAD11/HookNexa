@@ -34,6 +34,16 @@ or **Download the whole playlist** in the toolbar menu. To take only the video y
 - A failed item doesn't stop the rest. The end says how many were saved, already there and failed, and why.
 - A list of more than 50 items asks first, with its count.
 
+## Large files (+)
+
+Click **+** beside the link field and paste your links, one per line: direct links, or public share links from Google Drive and Dropbox.
+
+- Each file shows its name, its size, and whether it can continue after a cut. A link that is only a page, or a file that is gone, says so before the download starts.
+- HookNexa counts what the files need and what the disk has. When it isn't enough, or a FAT32 drive can't hold a file over 4 GB, you know it at the start.
+- One part of a split archive (`.part1.rar`, `.7z.001`, `.z01`) is enough: **add the other parts** finds the rest.
+- **When all downloads are done:** nothing, sleep, or shut down. A window counts down from 60 seconds first, with **Keep it on**.
+- While something downloads, the PC doesn't go to sleep by itself. The screen may still turn off.
+
 ## Ordinary files
 
 - A link to an installer, an archive, a disc image or a PDF gets one **Download file** button instead of **Download video** and **Download audio**.

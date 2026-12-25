@@ -3,6 +3,15 @@
 All notable changes to HookNexa are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-26
+
+- **Large files:** the new **+** beside the link field takes many links at once, also public share links from Google Drive and Dropbox. Before anything starts it shows each file's name and size, whether it can continue after a cut, and whether the disk has the room. It finds the other parts of a split archive, and can put the PC to sleep or shut it down when all is done.
+- The PC doesn't go to sleep by itself while something downloads.
+- **Settings:** every click counts, also two fast ones, and the first opening is as quick as the next.
+- HookNexa and its Setup come on softly once they are fully drawn.
+- **Setup** shows the download's percentage beside its bar, measured by size, with a glass that empties as it goes (tea in Arabic, coffee in English), and says Done at the end.
+- The window changes page and opens Settings in one step, without showing itself half drawn.
+
 ## [1.0.0] - 2026-12-23
 
 First public release (Beta).
@@ -78,4 +87,5 @@ First public release (Beta).
 
 </details>
 
+[1.0.1]: https://github.com/11MORAD11/HookNexa/releases/tag/v1.0.1
 [1.0.0]: https://github.com/11MORAD11/HookNexa/releases/tag/v1.0.0

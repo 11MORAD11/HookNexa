@@ -81,6 +81,8 @@ HookNexa is a Windows app with a browser extension. Everything it does happens o
   turned it on, **Stay in the system tray**, which keeps HookNexa next to the clock until you choose **Exit** from its icon. HookNexa never
   installs a service or a scheduled task.
 - Nothing you download, and no browsing history, ever leaves your computer.
+- **Large files (+).** The window asks each link's server for the file's name and size when you paste the link, before you press Download.
+  That is one small request to that server, without cookies. It is filled in from the clipboard only with links to files.
 - **The clipboard.** While **Paste a copied link by itself** is on in Settings (it is on unless you turn it off), HookNexa reads
   the clipboard's text when its window opens without a link and each time you switch to the window, and fills in any link it finds,
   so you don't have to paste it. Only the links are used, and nothing is sent anywhere. Whatever the switch, it also reads the

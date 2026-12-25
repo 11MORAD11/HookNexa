@@ -105,6 +105,7 @@ footer a { display: inline-block; padding-block: .3rem; margin-inline-end: 1.3re
 .read summary { font-weight: 700; padding-block: .3rem .6rem; cursor: pointer; }
 .read nav .get { margin-block: 1.2rem 0; font-size: 1rem; color: #fff; }
 .read nav a:not(.get) { display: block; padding-block: .3rem; line-height: 1.45; }
+.read img { max-width: 100%; height: auto; border-radius: .7rem; margin-bottom: 2.4rem; }
 .read article { scroll-margin-top: 1.5rem; }
 .read article + article { margin-top: 3rem; }
 .read article h2 { font-size: 1.55rem; margin-bottom: .6rem; }

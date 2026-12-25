@@ -38,7 +38,7 @@
 - **Download** a video, photo, post or story: right-click it → **HookNexa** → **Download**. Videos come in the **Best quality** the site has. Paste a link in the app instead, and it asks: every quality of that video, from the best to the lowest, with its size.
 - **Choose** from the same menu: **Part of the video…**, **Animated GIF…**, **Pick from the page…** or **Audio only**.
 - **Save a whole playlist** in one click: numbered files in one folder, skipping what you already have.
-- **Fetch ordinary files** over several connections, with **Pause** and **Continue**. Browser downloads of 1 MB or more come to HookNexa too, unless you choose their folder yourself; one switch turns that off.
+- **Fetch large files** over several connections, with **Pause** and **Continue**: click **+** and paste as many links as you like. Browser downloads of 1 MB or more come to HookNexa too, unless you choose their folder yourself; one switch turns that off.
 - **Convert** videos, audio and pictures, and Office files to PDF (with Microsoft Office or LibreOffice).
 - **Compress** files at the same quality, as small as possible, or to fit 25 or 10 MB.
 - **Merge** videos into one video, audio files into one, or PDFs and pictures into one PDF, in the order you choose.
