@@ -31,7 +31,7 @@ using System.Windows.Forms;
 
 static class Program
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
     // "Beta" while HookNexa is in beta, "" after: the exe's product version ("1.0.0 Beta") and the release title
     // ("HookNexa 1.0.0 (Beta)", .github/workflows/release.yml reads it from here) follow this one line.
     public const string Channel = "Beta";   // letters only, or empty (release.yml and names_test check it)
@@ -3082,10 +3082,11 @@ class Tile : Control
 {
     // screen readers and Windows automation see a real button and can press it (the same as a click)
     protected override AccessibleObject CreateAccessibilityInstance() { return new PressAccessible(this, AccessibleRole.PushButton, delegate { OnClick(EventArgs.Empty); }, null); }
-    public int Glyph;           // 0 = video, 1 = audio, 2 = settings, 3 = convert, 4 = compress, 5 = a file [fast-download], 6 = a picture, 7 = merge, 8 = take away [join]
+    public int Glyph;           // 0 = video, 1 = audio, 2 = settings, 3 = convert, 4 = compress, 5 = a file [fast-download], 6 = a picture, 7 = merge, 8 = take away [join], 9 = a plus
     public Color Fill = Theme.Accent;
     public Color Ink = Color.White;
     public bool Toggled;
+    public bool Whole;          // its face is its whole size (beside fields of one height), without the room for the lift
     string title = "", sub = "";
     bool hover, down;
     float hoverT;                                   // 0..1, eased
@@ -3095,6 +3096,7 @@ class Tile : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint
                  | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.StandardDoubleClick, false);   // two fast clicks are two clicks: Windows gives the second one to DoubleClick, and it was lost
         Cursor = Cursors.Hand;
         TabStop = true;
         anim.Tick += delegate
@@ -3154,10 +3156,10 @@ class Tile : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Parent != null ? Parent.BackColor : Theme.Bg);
         Color f = Face(Fill, Enabled, hoverT, down);
-        int lift = (int)Math.Round(2 * hoverT) - (down ? 1 : 0);
-        var r = new Rectangle(0, 3 - lift, Width - 1, Height - 6);
-        int rad = Height / 5;
-        if (hoverT > 0.01f && Enabled)
+        int lift = Whole ? 0 : (int)Math.Round(2 * hoverT) - (down ? 1 : 0);
+        var r = Whole ? new Rectangle(0, 0, Width - 1, Height - 1) : new Rectangle(0, 3 - lift, Width - 1, Height - 6);
+        int rad = Whole ? Height / 4 : Height / 5;
+        if (hoverT > 0.01f && Enabled && !Whole)
         {   // soft shadow that grows on hover
             var sr = new Rectangle(r.X + 2, r.Y + 3, r.Width - 4, r.Height);
             using (var sp = Util.Round(sr, rad)) using (var sb = new SolidBrush(Color.FromArgb((int)(70 * hoverT), 0, 0, 0))) g.FillPath(sb, sp);
@@ -3170,7 +3172,7 @@ class Tile : Control
             if (Toggled || (Focused && ShowFocusCues))
                 using (var pen = new Pen(Toggled ? Theme.Accent : Color.White, Math.Max(1.5f, Height / 32f))) g.DrawPath(pen, p);
         }
-        int oy = r.Y - 3; // shift content with the tile
+        int oy = Whole ? 0 : r.Y - 3; // shift content with the tile
         g.TranslateTransform(0, oy);
 
         bool rtl = RightToLeft == RightToLeft.Yes;
@@ -3240,6 +3242,11 @@ class Tile : Control
                 float cx = x + W / 2f;
                 g.DrawLine(pen, cx, y + H * 0.36f, cx, y + H * 0.78f);
                 g.DrawLines(pen, new[] { new PointF(cx - W * 0.2f, y + H * 0.6f), new PointF(cx, y + H * 0.78f), new PointF(cx + W * 0.2f, y + H * 0.6f) });
+            }
+            else if (Glyph == 9)
+            {   // a plus: large files
+                float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, q = r.Width * 0.42f;
+                g.DrawLine(pen, cx - q, cy, cx + q, cy); g.DrawLine(pen, cx, cy - q, cx, cy + q);
             }
             else if (Glyph == 8)
             {   // [join] take away: an ✕
@@ -3465,6 +3472,84 @@ class HintLabel : Label
     }
 }
 
+// How a window of HookNexa comes on: kept off the screen (cloaked) until every part of it is drawn, then it rises a few pixels
+// while it becomes solid, in a sixth of a second - as Windows' own windows do. With "Animation effects" off in Windows nothing
+// moves: it only becomes solid. The see-through style stays on afterwards at full strength: taking it off makes Windows draw everything again.
+static class Entrance
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+    [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
+    [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetStyle(IntPtr h, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")] static extern int SetStyle(IntPtr h, int index, int value);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, int key, byte alpha, int flags);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int d, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(int action, int n, ref int value, int f);
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
+    struct Box { public int L, T, R, B; }
+    static readonly bool OnDwm = Environment.OSVersion.Platform == PlatformID.Win32NT;
+    const int Ms = 170, Rise = 14;
+
+    static bool Moves()
+    {
+        int on = 1;
+        try { SystemParametersInfo(0x1042, 0, ref on, 0); } catch { }   // SPI_GETCLIENTAREAANIMATION: Settings > Accessibility > Visual effects
+        return on != 0;
+    }
+    public static void Cloak(Form f, bool on)
+    {
+        if (!OnDwm || !f.IsHandleCreated) return;
+        try { int v = on ? 1 : 0; DwmSetWindowAttribute(f.Handle, 13, ref v, 4); } catch { }
+    }
+    // whole and drawn: on it comes
+    public static void Play(Form f)
+    {
+        if (!OnDwm || !f.IsHandleCreated) return;
+        IntPtr h = f.Handle; Box r;
+        if (SystemInformation.TerminalServerSession || !GetWindowRect(h, out r)) { Cloak(f, false); return; }
+        int rise = !Moves() ? 0 : Rise * Math.Max(96, Dpi(f)) / 96;
+        bool uncloaked = false, fine = false;
+        try
+        {
+            fine = timeBeginPeriod(1) == 0;
+            SetStyle(h, -20, GetStyle(h, -20) | 0x80000);   // WS_EX_LAYERED
+            SetLayeredWindowAttributes(h, 0, 0, 2);
+            RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x100 | 0x400);
+            Place(h, r.L, r.T + rise);
+            Cloak(f, false); uncloaked = true;
+            var clock = Stopwatch.StartNew();
+            for (double u = 0; u < 1;)
+            {
+                System.Threading.Thread.Sleep(6);   // by the clock. Never DwmFlush: it waits for the screen, for ever when that is off or locked
+                u = Math.Min(1, clock.Elapsed.TotalMilliseconds / Ms);
+                double e = 1 - Math.Pow(1 - u, 3);
+                SetLayeredWindowAttributes(h, 0, (byte)Math.Round(255 * Math.Min(1, e * 1.15)), 2);
+                Place(h, r.L, r.T + (int)Math.Round(rise * (1 - e)));
+            }
+        }
+        catch { }
+        if (fine) timeEndPeriod(1);
+        try { SetLayeredWindowAttributes(h, 0, 255, 2); Place(h, r.L, r.T); } catch { }
+        if (!uncloaked) Cloak(f, false);
+    }
+    static int Dpi(Form f) { try { using (var g = f.CreateGraphics()) return (int)g.DpiY; } catch { return 96; } }
+    static void Place(IntPtr h, int x, int y) { SetWindowPos(h, IntPtr.Zero, x, y, 0, 0, 0x1 | 0x4 | 0x10); }   // NOSIZE, NOZORDER, NOACTIVATE
+
+    // Setup, its guide and the questions
+    public static void Of(Form f)
+    {
+        bool waiting = true;
+        f.HandleCreated += delegate { if (waiting) Cloak(f, true); };
+        Action on = delegate { if (!waiting || f.IsDisposed) return; waiting = false; if (OnDwm) RedrawWindow(f.Handle, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x100); Play(f); };
+        f.Shown += delegate
+        {
+            f.BeginInvoke(new MethodInvoker(delegate { on(); }));
+            var late = new Timer { Interval = 500 }; late.Tick += delegate { late.Dispose(); on(); }; late.Start();   // should a message come in between
+        };
+    }
+}
+
 // Rounded pill button.
 class Pill : Control
 {
@@ -3480,6 +3565,7 @@ class Pill : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.StandardDoubleClick, false);   // two fast clicks are two clicks: Windows gives the second one to DoubleClick, and it was lost
         Text = text; Cursor = Cursors.Hand; TabStop = true; AutoSize = true;
         Padding = new Padding(16, 0, 16, 0); MinimumSize = new Size(0, 34);
     }
@@ -3534,6 +3620,7 @@ class Picker : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.StandardDoubleClick, false);   // two fast clicks are two clicks: Windows gives the second one to DoubleClick, and it was lost
         Cursor = Cursors.Hand; TabStop = true; Height = 34;
     }
     public string[] Items { get { return items; } set { items = value ?? new string[0]; if (sel >= items.Length) sel = items.Length - 1; Invalidate(); } }
@@ -3616,6 +3703,7 @@ class Switch : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint |
                  ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        SetStyle(ControlStyles.StandardDoubleClick, false);   // two fast clicks are two clicks: Windows gives the second one to DoubleClick, and it was lost
         Text = text; Cursor = Cursors.Hand; TabStop = true; AutoSize = true;
         anim.Tick += delegate
         {
@@ -4293,6 +4381,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         {
             if (!hiddenMode) Activate();
             if (UiTest) return;
+            if (ShowFirst()) { FitHeight(); Appear(); }   // what follows (the icon next to the clock, leftovers) nobody needs to wait for: 0.2 s
             SetupTray();
             if (OpenSettingsOnStart && !settings.Visible) ToggleSettings();
             if (GuideOnStart && !File.Exists(Path.Combine(Paths.Data, "extension.seen")))
@@ -4668,8 +4757,35 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
     void Appear()
     {
         if (!cloaked || IsDisposed) return;
+        cloaked = false;   // (a second call while the pages below are made does nothing)
         DrawNow(this);
-        Cloak(false);
+        Entrance.Play(this);
+        if (OnDwm && !UiTest && ShotsDir == null)
+        {
+            Log("window shown after " + (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms");
+            var soon = new Timer { Interval = 120 }; soon.Tick += delegate { soon.Dispose(); if (!IsDisposed && Visible) MakeReady(); }; soon.Start();
+        }
+    }
+    // An ordinary start with nothing to list: no later step of the start changes how the window looks.
+    static bool ShowFirst()
+    {
+        if (StartHidden || TrayStart || OpenSettingsOnStart || GuideOnStart || StartFiles != null || StartInFile != null) return false;
+        try { var f = new FileInfo(Path.Combine(Paths.Data, "files.json")); return !f.Exists || f.Length < 4; } catch { return false; }
+    }
+    // Settings' parts are made once, unseen, right after the window has come on: the first click on Settings took four times as
+    // long as the next ones (100 ms against 25, measured), and the window stood there half drawn meanwhile.
+    bool ready;
+    void MakeReady()
+    {
+        if (ready || atOnce > 0 || settings.Visible || Busy) return;
+        ready = true;
+        var focus = ActiveControl;
+        atOnce++;   // no new height, nothing drawn
+        Freeze(true);
+        try { ToggleSettingsNow(); ToggleSettingsNow(); }
+        catch (Exception e) { Log("pages made ready: " + e.Message); }
+        finally { atOnce--; Freeze(false); DrawWhole(); }
+        if (focus != null && focus.CanFocus && !focus.Focused && ContainsFocus) focus.Focus();
     }
     // every part drawn before this returns
     static void DrawNow(Control c)
@@ -4736,8 +4852,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         dlPage = dl;
 
         // link row
-        var urlRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Margin = new Padding(0, 0, 0, 10) };
+        var urlRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 3, Margin = new Padding(0, 0, 0, 10) };
         urlRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        urlRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         urlRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var urlFrame = new RoundPanel { Dock = DockStyle.Fill, Height = 40, BackColor = Theme.Card, Padding = new Padding(12, 10, 12, 6), Margin = new Padding(0) };
         urlBox = new TextBox
@@ -4769,7 +4886,11 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         var paste = new Pill(Loc.T("لصق", "Paste")) { Fill = Theme.Card, MinimumSize = new Size(0, 40), Margin = new Padding(8, 0, 0, 0) };
         paste.Click += delegate { string t = Util.ClipboardUrls(); if (t.Length > 0) { urlBox.Text = t; videoBtn.Focus(); } else SetStatus(Loc.T("لا يوجد رابط في الحافظة.", "No link on the clipboard."), Theme.Muted); };
         urlRow.Controls.Add(urlFrame, 0, 0);
-        urlRow.Controls.Add(paste, 1, 0);
+        bigBtn = new Tile { Glyph = 9, Fill = Theme.Card, Ink = Theme.Accent, Whole = true, Width = 44, Height = 40, Margin = new Padding(8, 0, 0, 0), AccessibleName = Loc.T("تنزيل ملفات كبيرة", "Download large files") };
+        bigBtn.Click += delegate { OpenBig(); };
+        tips.SetToolTip(bigBtn, bigBtn.AccessibleName);
+        urlRow.Controls.Add(bigBtn, 1, 0);
+        urlRow.Controls.Add(paste, 2, 0);
         dl.Controls.Add(urlRow, 0, 0);
 
         // big buttons
@@ -4918,7 +5039,7 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
         full(langRow);
         FileSettings(langRow);   // [fast-download] "Downloads at once" after it (wraps to the next line when the row is full)
         full(Line(RowLabel(Loc.T("إضافة المتصفح", "Browser extension")), extState, extBtn));
-        RefreshExtensionState();
+        if (UiTest || !OnDwm) RefreshExtensionState();   // else once the window is on (MakeReady): asking every browser took an eighth of the start (121 ms of 900)
 
         // download folder
         var dirRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 4, Margin = new Padding(0, 4, 0, 0) };
@@ -5783,6 +5904,22 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
                 check(lang + ", Uninstall feedback: Skip closes and opens nothing", Util.Launched.Count == 0 && !f.Visible);
             }
             // the quality question, as tall as it gets: every line of a 8K video
+            check(lang + ", every button hears two fast clicks", Array.TrueForAll(new Control[] { new Tile(), new Pill("x"), new Switch("x"), new Picker() }, delegate (Control c) { using (c) return !(bool)typeof(Control).GetMethod("GetStyle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(c, new object[] { ControlStyles.StandardDoubleClick }); }));
+            BigDialog.Offline = true;
+            foreach (int kind in new[] { 0, 1, 2 })
+                using (var f = new BigDialog("", @"C:\Users\Public\Downloads\HookNexa") { StartPosition = FormStartPosition.Manual, Location = new Point(20, 20) })
+                {
+                    f.Show(); Application.DoEvents();
+                    if (kind > 0) { f.Sample(kind == 2); Application.DoEvents(); }
+                    var bad = LayoutProblems(f);
+                    foreach (string b in bad) Console.WriteLine("  " + lang + ", large files " + kind + ": " + b);
+                    check(lang + " layout, Large files (" + (kind == 0 ? "empty" : kind == 1 ? "2 files" : "5 links") + "): every text fits (" + bad.Count + " problems, " + f.ClientSize + ")", bad.Count == 0 && f.Height < 700);
+                    check(lang + ", Large files (" + kind + "): the button counts what will be downloaded (" + f.Go.Text + ")", f.Go.Enabled == (kind > 0) && (kind == 0 || f.Go.Text.Contains(kind == 1 ? Loc.T("ملفين", "2 files") : "3")) && f.MoreParts.Visible == (kind > 0));
+                    f.Close();
+                }
+            foreach (int what in new[] { WhenDone.Sleep, WhenDone.ShutDown })
+                using (var f = new WhenDoneDialog(what) { StartPosition = FormStartPosition.Manual, Location = new Point(20, 20) })
+                { f.Show(); Application.DoEvents(); var bad = LayoutProblems(f); foreach (string b in bad) Console.WriteLine("  " + b); check(lang + " layout, the end of all downloads (" + what + "): every text fits", bad.Count == 0); f.Close(); }
             using (var f = new QualityDialog(SampleQualities(true), 0, "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film", VqCodes, VqNames))
             {
                 f.Show(); for (int k = 0; k < 3; k++) Application.DoEvents();
@@ -5923,8 +6060,9 @@ partial class MainForm : Form   // [fast-download] partial: the ordinary-file pa
             OnLine("[ED]  42.6%|4.1MiB/s|00:35|NA|NA|" + title);
             ShowLink("cancel", Loc.T("إلغاء", "Cancel")); ShowPause(true);
         });
-        QualityDialog ask = null;
-        shot("quality", delegate { ask = new QualityDialog(SampleQualities(false), 0, title, VqCodes, VqNames) { StartPosition = FormStartPosition.Manual, Location = Location }; Hide(); ask.Show(); });
+        Form ask = null;
+        shot("large", delegate { BigDialog.Offline = true; var b = new BigDialog("", @"C:\Users\Public\Downloads") { StartPosition = FormStartPosition.Manual, Location = Location }; b.Sample(false); ask = b; Hide(); ask.Show(); });
+        shot("quality", delegate { if (ask != null) ask.Dispose(); ask = new QualityDialog(SampleQualities(false), 0, title, VqCodes, VqNames) { StartPosition = FormStartPosition.Manual, Location = Location }; Hide(); ask.Show(); });
         shot("done", delegate
         {
             ask.Dispose(); Show();
@@ -14338,6 +14476,7 @@ class QualityDialog : Form
     public QualityDialog(List<Quality> list, int at, string title, string[] codes, string[] names)
     {
         this.list = list; this.codes = codes; this.names = names;
+        Entrance.Of(this);
         Text = "HookNexa";
         AutoScaleDimensions = new SizeF(96f, 96f); AutoScaleMode = AutoScaleMode.Dpi;
         Util.DarkTitle(this);
@@ -15186,6 +15325,7 @@ class SetupForm : Form
     internal SetupForm(List<Browser> only)
     {
         browsers = only ?? Browsers.Installed();
+        if (only == null) Entrance.Of(this);
         Text = Loc.T("تثبيت HookNexa", "HookNexa Setup");
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -17053,7 +17193,7 @@ static class FileKind
         return File;
     }
 
-    public class Answer { public int Kind = Unknown; public string Name; public long Length = -1; }
+    public class Answer { public int Kind = Unknown, Code; public string Name; public long Length = -1; public bool Ranges; }   // Ranges: a cut download can go on; Code: the HTTP error
 
     // Asks the server about a link (one small request: the first byte only): what it is, its name and size.
     public static Answer Ask(string url, string referer, string cookie)
@@ -17067,12 +17207,13 @@ static class FileKind
             {
                 a.Kind = ByHeaders(resp.ContentType, resp.Headers["Content-Disposition"]);
                 long start, total;
-                if ((int)resp.StatusCode == 206 && FileJob.ParseContentRange(resp.Headers["Content-Range"], out start, out total)) a.Length = total;
+                if ((int)resp.StatusCode == 206 && FileJob.ParseContentRange(resp.Headers["Content-Range"], out start, out total)) { a.Length = total; a.Ranges = total > 0; }
                 else a.Length = resp.ContentLength;
                 a.Name = FileNames.Choose(null, resp.Headers["Content-Disposition"], resp.ResponseUri, resp.ContentType);
                 try { req.Abort(); } catch { }
             }
         }
+        catch (FileJob.HttpError e) { a.Kind = Unknown; a.Code = e.Code; }
         catch { a.Kind = Unknown; }
         return a;
     }
@@ -19053,9 +19194,10 @@ class FilesPanel : TableLayoutPanel
     static readonly int[] LimitChoices = { 0, 512, 1024, 2048, 5120, 10240, 25600 };   // KB/s
     readonly Panel list;
     readonly Label head;
-    readonly LinkLabel clearLink, limitLink;
+    readonly LinkLabel clearLink, limitLink, afterLink;
     readonly Timer tick = new Timer { Interval = 250 };
     public Action HeightChanged;
+    bool afterShown;
 
     public FilesPanel()
     {
@@ -19069,10 +19211,12 @@ class FilesPanel : TableLayoutPanel
         limitLink = MkLink("", delegate { LimitMenu(); });
         clearLink = MkLink(Loc.T("إزالة المكتملة", "Clear finished"), delegate { FileDownloads.ClearFinished(); Sync(); });
         top.Controls.Add(head, 0, 0); top.Controls.Add(limitLink, 1, 0); top.Controls.Add(clearLink, 2, 0);
+        afterLink = MkLink("", delegate { WhenDone.What = WhenDone.Nothing; Sync(); });
+        afterLink.Margin = new Padding(0, 0, 0, 6); afterLink.Visible = false;
         list = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0), Height = 0 };
         Util.DarkScroll(list);
-        RowStyles.Add(new RowStyle(SizeType.AutoSize)); RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        Controls.Add(top, 0, 0); Controls.Add(list, 0, 1);
+        RowStyles.Add(new RowStyle(SizeType.AutoSize)); RowStyles.Add(new RowStyle(SizeType.AutoSize)); RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        Controls.Add(top, 0, 0); Controls.Add(afterLink, 0, 1); Controls.Add(list, 0, 2);
         tick.Tick += delegate { Sync(); };
         VisibleChanged += delegate { if (Visible) tick.Start(); else tick.Stop(); };
     }
@@ -19141,6 +19285,9 @@ class FilesPanel : TableLayoutPanel
         head.Text = Loc.T("تنزيلات الملفات", "File downloads") + (act > 0 ? "  ·  " + Loc.T("قيد العمل: ", "") + Bidi.Ltr(act.ToString()) + Loc.T("", " active") : "");
         limitLink.Text = Loc.T("السرعة: ", "Speed: ") + LimitName((int)(FileThrottle.Limit / 1024));
         clearLink.Visible = fin > 0;
+        bool end = WhenDone.What != WhenDone.Nothing;
+        if (end) afterLink.Text = WhenDone.What == WhenDone.Sleep ? Loc.T("يدخل الجهاز في السكون عند الاكتمال (انقر للإلغاء)", "The PC sleeps when all is done (click to cancel)") : Loc.T("يُوقَف تشغيل الجهاز عند الاكتمال (انقر للإلغاء)", "The PC shuts down when all is done (click to cancel)");
+        if (afterLink.Visible != end && (end || afterShown)) { afterLink.Visible = end; afterShown = end; var a = HeightChanged; if (a != null) a(); }
         if (!same && items.Count > 0 && list.Controls.Count > 0) list.ScrollControlIntoView(list.Controls[0]);   // the newest in sight
     }
 
@@ -19258,6 +19405,441 @@ class FilesPanel : TableLayoutPanel
     }
 }
 
+// ---- Large files: the "+" beside the link field. Any number of links at once; each is looked at first (its name, its size,
+// whether it can continue after a cut), the space on the disk is counted before the start and not at 90 %, the other parts of
+// a split archive are found, and the PC may sleep or shut down when all of it is done.
+class BigItem
+{
+    public string Url, Link;           // Url: the file's own address; Link: as the user gave it
+    public volatile int State;         // Checking, Good, Page, Bad
+    public string Name; public long Length = -1; public bool Resumes; public int Code;
+    public const int Checking = 0, Good = 1, Page = 2, Bad = 3;
+    public bool Takes { get { return State == Checking || State == Good; } }   // a link still being looked at goes too: the download asks again itself
+}
+
+static class BigFiles
+{
+    // Share pages of the big storage sites -> the address of the file itself (a public link's own download address)
+    public static string Direct(string url)
+    {
+        Uri u;
+        if (!Util.IsHttp(url) || !Uri.TryCreate(url, UriKind.Absolute, out u)) return url;
+        string h = u.Host.ToLowerInvariant(), p = u.AbsolutePath;
+        if (h == "drive.google.com" || h == "docs.google.com")
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(p, "^/file/(?:u/[0-9]+/)?d/([A-Za-z0-9_-]{10,})");
+            if (!m.Success && (p == "/open" || p == "/uc")) m = System.Text.RegularExpressions.Regex.Match(u.Query, "[?&]id=([A-Za-z0-9_-]{10,})");
+            if (!m.Success) return url;
+            var key = System.Text.RegularExpressions.Regex.Match(u.Query, "[?&]resourcekey=([A-Za-z0-9_-]+)");
+            return "https://drive.usercontent.google.com/download?id=" + m.Groups[1].Value + "&export=download&confirm=t" + (key.Success ? "&resourcekey=" + key.Groups[1].Value : "");
+        }
+        if ((h == "www.dropbox.com" || h == "dropbox.com") && (p.StartsWith("/s/") || p.StartsWith("/scl/fi/")))
+        {
+            string q = System.Text.RegularExpressions.Regex.Replace(u.Query.TrimStart('?'), "(^|&)(dl|raw)=[^&]*", "").TrimStart('&');
+            return "https://www.dropbox.com" + p + "?" + (q.Length > 0 ? q + "&" : "") + "dl=1";
+        }
+        if (h == "github.com" && System.Text.RegularExpressions.Regex.IsMatch(p, "^/[^/]+/[^/]+/blob/"))
+            return "https://github.com" + new System.Text.RegularExpressions.Regex("/blob/").Replace(p, "/raw/", 1);
+        return url;
+    }
+
+    // One part of a split archive ("x.part03.rar", "x.7z.003", "x.z03"): what comes before and after its number, and the number
+    // itself as written. null: not a part.
+    static readonly System.Text.RegularExpressions.Regex PartRx = new System.Text.RegularExpressions.Regex(
+        @"^([^?#]*/[^/?#]*?(?:\.part|\.(?:7z|zip|rar|tar|iso|gz|bin|img)\.|\.z))([0-9]{1,3})((?:\.(?:rar|zip|7z|exe))?(?:[?#].*)?)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    public static string[] Part(string url)
+    {
+        var m = PartRx.Match(url ?? "");
+        if (!m.Success) return null;
+        bool named = m.Groups[1].Value.EndsWith(".part", StringComparison.OrdinalIgnoreCase);
+        string tail = m.Groups[3].Value; bool ext = tail.Length > 0 && tail[0] == '.';
+        if (named != ext) return null;                                   // ".part1" needs its ending, the others have none
+        if (!named && m.Groups[2].Value.Length < 2) return null;
+        return new[] { m.Groups[1].Value, m.Groups[2].Value, tail };
+    }
+    public static string PartAt(string[] part, int n) { return part[0] + n.ToString(CultureInfo.InvariantCulture).PadLeft(part[1].Length, '0') + part[2]; }
+
+    public static BigItem Look(string link)
+    {
+        var it = new BigItem { Link = link, Url = Direct(link) };
+        Look(it);
+        return it;
+    }
+    public static void Look(BigItem it)
+    {
+        var a = FileKind.Ask(it.Url, null, null);
+        it.Name = a.Name; it.Length = a.Length; it.Resumes = a.Ranges; it.Code = a.Code;
+        it.State = a.Kind == FileKind.File || a.Kind == FileKind.Media ? BigItem.Good : a.Kind == FileKind.Page ? BigItem.Page : BigItem.Bad;
+    }
+
+    // What the disk says about these files: null = fine. free < 0: not known.
+    public static string Trouble(List<BigItem> items, long free, long waiting, string format)
+    {
+        long need = 0, big = 0;
+        foreach (var i in items) if (i.State == BigItem.Good && i.Length > 0) { need += i.Length; big = Math.Max(big, i.Length); }
+        if (big > uint.MaxValue && string.Equals(format, "FAT32", StringComparison.OrdinalIgnoreCase))
+            return Loc.T("هذا القرص بنظام FAT32، فلا يقبل ملفًا أكبر من 4 غيغابايت. اختر مجلدًا على قرص آخر.", "This drive is FAT32: it can't hold a file over 4 GB. Choose a folder on another drive.");
+        if (free >= 0 && need > 0 && need + waiting + (32L << 20) > free)
+            return Loc.T("لا تكفي المساحة: ينقصها ", "Not enough space: ") + Units.Piece(Units.Size(need + waiting + (32L << 20) - free)) + Loc.T(". اختر مجلدًا آخر أو أفرغ مساحة.", " short. Choose another folder or free some space.");
+        return null;
+    }
+    // the bytes the downloads already in the list will still take on that drive
+    public static long Waiting(string root)
+    {
+        long n = 0;
+        foreach (var j in FileDownloads.Snapshot())
+            if ((j.State == FileJob.Queued || j.State == FileJob.Running || j.State == FileJob.Paused) && j.Length > 0 && string.Equals(Root(j.Dest), root, StringComparison.OrdinalIgnoreCase)) n += Math.Max(0, j.Length - j.DoneBytes);
+        return n;
+    }
+    public static string Root(string dir) { try { return Path.GetPathRoot(Path.GetFullPath(dir)); } catch { return null; } }
+}
+
+// When every download is done: nothing, sleep, or shut down - with a minute to say no. For this run only; never saved.
+static class WhenDone
+{
+    public const int Nothing = 0, Sleep = 1, ShutDown = 2;
+    public static int What;
+    public static string[] Names { get { return new[] { Loc.T("لا شيء", "Nothing"), Loc.T("سكون الجهاز", "Sleep"), Loc.T("إيقاف تشغيل الجهاز", "Shut down") }; } }
+    [DllImport("powrprof.dll", SetLastError = true)] static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
+    public static void Do(int what)
+    {
+        if (Util.Dry || TestRun.On) { Util.Launched.Add(what == Sleep ? "sleep" : "shut down"); return; }
+        try
+        {
+            // without /f: a program with unsaved work still asks its question
+            if (what == ShutDown) Util.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/s /t 0") { UseShellExecute = false, CreateNoWindow = true });
+            else if (what == Sleep) SetSuspendState(false, false, false);
+        }
+        catch { }
+    }
+    // Downloads keep the PC awake (the screen may go off): Windows' own sleep timer used to cut a long one.
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    static bool awake;
+    internal static bool Awake { get { return awake; } }
+    public static void KeepAwake(bool on)   // UI thread only: Windows remembers it per thread
+    {
+        if (on == awake) return;
+        awake = on;
+        if (Environment.OSVersion.Platform == PlatformID.Win32NT) try { SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); } catch { }   // CONTINUOUS | SYSTEM_REQUIRED
+    }
+}
+
+// "All downloads are done. The PC shuts down in 60 seconds."
+class WhenDoneDialog : Form
+{
+    readonly int what; int left = 60; readonly Label line; readonly Timer tick = new Timer { Interval = 1000 };
+    public readonly Pill Stay, Now;
+    public WhenDoneDialog(int what)
+    {
+        this.what = what;
+        Text = "HookNexa"; AutoScaleDimensions = new SizeF(96f, 96f); AutoScaleMode = AutoScaleMode.Dpi;
+        Util.DarkTitle(this); Entrance.Of(this);
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen; TopMost = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Fonts.Get(10f);
+        RightToLeft = Loc.Rtl ? RightToLeft.Yes : RightToLeft.No; RightToLeftLayout = Loc.Rtl;
+        AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        var t = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new Padding(20, 18, 20, 16), BackColor = Theme.Bg };
+        t.Controls.Add(new Label { Text = Loc.T("اكتملت التنزيلات كلها.", "All downloads are done."), Font = Fonts.Get(12f, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 8) });
+        line = new Label { AutoSize = false, Size = new Size(360, 26), ForeColor = Theme.Muted, Margin = new Padding(0, 0, 0, 12) };
+        t.Controls.Add(line);
+        var row = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        Stay = new Pill(Loc.T("إبقاء الجهاز يعمل", "Keep it on")) { Fill = Theme.Accent, Ink = Theme.OnAccent, Margin = new Padding(0, 0, 8, 0) };
+        Now = new Pill(what == WhenDone.Sleep ? Loc.T("سكون الآن", "Sleep now") : Loc.T("إيقاف التشغيل الآن", "Shut down now")) { Fill = Theme.Card, Margin = new Padding(0) };
+        Stay.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+        Now.Click += delegate { DialogResult = DialogResult.OK; Close(); };
+        row.Controls.Add(Stay); row.Controls.Add(Now); t.Controls.Add(row); Controls.Add(t);
+        KeyPreview = true; KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
+        Say();
+        tick.Tick += delegate { if (--left <= 0) { tick.Stop(); DialogResult = DialogResult.OK; Close(); } else Say(); };
+        Shown += delegate { Activate(); Stay.Focus(); tick.Start(); };
+        FormClosed += delegate { tick.Dispose(); };
+    }
+    void Say()
+    {
+        string n = Bidi.Ltr(left.ToString(CultureInfo.InvariantCulture));
+        line.Text = what == WhenDone.Sleep ? Loc.T("يدخل الجهاز في السكون. الثواني المتبقية: ", "The PC goes to sleep. Seconds left: ") + n
+                                           : Loc.T("يُوقَف تشغيل الجهاز. الثواني المتبقية: ", "The PC shuts down. Seconds left: ") + n;
+    }
+}
+
+// One link in that window: the file's name, and what was found out about it.
+class BigRow : Control
+{
+    public readonly BigItem Item; public event EventHandler Removed; bool hot;
+    readonly float k;
+    public BigRow(BigItem it, float scale)
+    {
+        Item = it; k = scale;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.Selectable, false);
+        Height = (int)(50 * k); Dock = DockStyle.Top; Margin = new Padding(0);
+    }
+    protected override AccessibleObject CreateAccessibilityInstance() { return new PressAccessible(this, AccessibleRole.ListItem, delegate { if (Removed != null) Removed(this, EventArgs.Empty); }, null); }
+    bool Rtl { get { return RightToLeft == RightToLeft.Yes; } }
+    Rectangle Cross { get { int d = (int)(30 * k); return new Rectangle(Rtl ? (int)(4 * k) : Width - d - (int)(4 * k), (Height - (int)(4 * k) - d) / 2, d, d); } }
+    protected override void OnMouseMove(MouseEventArgs e) { bool h = Cross.Contains(e.Location); if (h != hot) { hot = h; Cursor = h ? Cursors.Hand : Cursors.Default; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { hot = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left && Cross.Contains(e.Location) && Removed != null) Removed(this, EventArgs.Empty); base.OnMouseClick(e); }
+    public string Title
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(Item.Name)) return Item.Name;
+            Uri u; string n = Uri.TryCreate(Item.Link, UriKind.Absolute, out u) ? FileNames.Safe(FileNames.FromUrl(u)) : null;
+            return string.IsNullOrEmpty(n) ? Item.Link : n;
+        }
+    }
+    public string Says
+    {
+        get
+        {
+            const string dot = "  ·  ";
+            if (Item.State == BigItem.Checking) return Loc.T("جارٍ الفحص…", "Checking…");
+            if (Item.State == BigItem.Page) return Item.Url.StartsWith("https://drive.usercontent.google.com/") ? Loc.T("لم يُعطِ Google Drive الملف: قد يكون خاصًا أو بلغ حدّ التنزيل اليومي.", "Google Drive didn't give the file: it may be private or over its daily limit.")
+                                                         : Loc.T("هذه صفحة وليست ملفًا. إن كان فيها فيديو فالصق رابطها في النافذة الرئيسية.", "This is a page, not a file. If it has a video, paste its link in the main window.");
+            if (Item.State == BigItem.Bad) return Item.Code == 404 || Item.Code == 410 ? Loc.T("الملف غير موجود على الخادم.", "The file is not on the server.")
+                                                : Item.Code == 401 || Item.Code == 403 ? Loc.T("رفض الخادم الطلب؛ جرّب التنزيل من المتصفح.", "The server refused; try it from the browser.")
+                                                : Loc.T("لم يُجب الخادم.", "The server didn't answer.");
+            return (Item.Length > 0 ? Units.Piece(Units.Size(Item.Length)) : Loc.T("الحجم غير معلن", "size not given")) + dot
+                 + (Item.Resumes ? Loc.T("يُستأنف إذا انقطع", "continues after a cut") : Loc.T("الخادم لا يدعم الاستئناف", "the server can't continue it after a cut"));
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.Clear(Parent != null ? Parent.BackColor : Theme.Bg); g.SmoothingMode = SmoothingMode.AntiAlias;
+        bool rtl = Rtl;
+        using (var p = Util.Round(new Rectangle(0, 0, Width - 1, Height - (int)(5 * k)), (int)(9 * k))) using (var b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+        int m = (int)(14 * k), x = (int)(38 * k), w = Width - m - x, h = (Height - (int)(5 * k)) / 2;
+        var top = new Rectangle(rtl ? x : m, (int)(3 * k), w, h - (int)(1 * k)); var low = new Rectangle(top.X, h, w, h - (int)(2 * k));
+        var f = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | (rtl ? TextFormatFlags.Right : TextFormatFlags.Left);
+        string name = Title;
+        using (var bold = Fonts.Get(9.5f, FontStyle.Bold)) TextRenderer.DrawText(g, name, bold, top, Item.Takes ? Theme.Text : Theme.Muted, f | Bidi.Reading(name, rtl && Bidi.HasRtl(name)));
+        string s = Says;
+        using (var small = Fonts.Get(9f)) TextRenderer.DrawText(g, s, small, low, Item.State == BigItem.Good && Item.Resumes ? Theme.Muted : Item.State == BigItem.Checking ? Theme.Muted : Item.State == BigItem.Good ? Theme.Text : Theme.Bad, f | Bidi.Reading(s, rtl));
+        var c = Cross; float r = 4.5f * k, cx = c.X + c.Width / 2f, cy = c.Y + c.Height / 2f;
+        using (var pen = new Pen(hot ? Theme.Text : Theme.Muted, 1.6f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round }) { g.DrawLine(pen, cx - r, cy - r, cx + r, cy + r); g.DrawLine(pen, cx + r, cy - r, cx - r, cy + r); }
+    }
+}
+
+class BigDialog : Form
+{
+    public readonly List<BigItem> Items = new List<BigItem>();
+    public string Dest; public int After;
+    public readonly Pill Go; public readonly LinkLabel MoreParts;
+    readonly TextBox box; readonly Panel list; readonly Label space, dirLbl; readonly Timer typed = new Timer { Interval = 450 };
+    readonly System.Threading.SynchronizationContext ui; readonly System.Threading.Semaphore lines = new System.Threading.Semaphore(6, 6);
+    readonly float k = 1f; bool gone, finding; const int W = 500, Most = 200, Rows = 4;
+    internal static bool Offline;   // (tests, pictures) nothing is asked of any server
+
+    public BigDialog(string links, string dest)
+    {
+        ui = System.Threading.SynchronizationContext.Current; Dest = dest; After = WhenDone.What;
+        try { using (var g = CreateGraphics()) k = Math.Max(1f, g.DpiX / 96f); } catch { }
+        if (Fonts.TestScale > 1) k = Fonts.TestScale;
+        Text = Loc.T("تنزيل ملفات كبيرة", "Download large files");
+        AutoScaleMode = AutoScaleMode.None;
+        Util.DarkTitle(this); Entrance.Of(this);
+        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Fonts.Get(10f);
+        RightToLeft = Loc.Rtl ? RightToLeft.Yes : RightToLeft.No; RightToLeftLayout = Loc.Rtl;
+        AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink; AllowDrop = true;
+        var t = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = P(20, 14, 20, 16), BackColor = Theme.Bg };
+        t.Controls.Add(new Label { Text = Loc.T("الصق الروابط كلها هنا، كل رابط في سطر", "Paste all your links here, one per line"), Font = Fonts.Get(11.5f, FontStyle.Bold), AutoSize = true, Margin = P(0, 0, 0, 2) });
+        t.Controls.Add(new Label { Text = Loc.T("روابط مباشرة، أو روابط مشاركة عامة من Google Drive وDropbox.", "Direct links, or public share links from Google Drive and Dropbox."), AutoSize = true, MaximumSize = new Size(S(W), 0), ForeColor = Theme.Muted, Margin = P(0, 0, 0, 8) });
+        var frame = new RoundPanel { Size = new Size(S(W), S(86)), BackColor = Theme.Card, Padding = P(12, 9, 8, 8), Margin = P(0, 0, 0, 10) };
+        box = new TextBox { Multiline = true, WordWrap = false, AcceptsReturn = true, Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, BackColor = Theme.Card, ForeColor = Theme.Text, RightToLeft = RightToLeft.No, MaxLength = 200000, AccessibleName = Loc.T("الروابط", "Links") };
+        Util.DarkScroll(box);
+        box.GotFocus += delegate { frame.Focused2 = true; frame.Invalidate(); }; box.LostFocus += delegate { frame.Focused2 = false; frame.Invalidate(); };
+        frame.Controls.Add(box); t.Controls.Add(frame);
+        list = new Panel { AutoScroll = true, Size = new Size(S(W), 0), Margin = P(0, 0, 0, 0), Visible = false, BackColor = Theme.Bg };
+        Util.DarkScroll(list); t.Controls.Add(list);
+        MoreParts = new LinkLabel { Text = "", AutoSize = true, LinkColor = Theme.Accent, ActiveLinkColor = Color.White, LinkBehavior = LinkBehavior.HoverUnderline, Margin = P(0, 2, 0, 8), Visible = false };
+        MoreParts.LinkClicked += delegate { FindParts(); };
+        t.Controls.Add(MoreParts);
+        var where = Row(); dirLbl = new Label { AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Size = new Size(S(W - 110), S(24)), TextAlign = ContentAlignment.MiddleLeft, Margin = P(0, 5, 0, 0) };
+        var change = new Pill(Loc.T("تغيير", "Change")) { Fill = Theme.Card, Margin = P(8, 0, 0, 0), MinimumSize = new Size(0, S(34)) };
+        change.Click += delegate
+        {
+            if (Util.Dry) { Util.Launched.Add("dialog: folder"); return; }
+            using (var f = new FolderBrowserDialog { SelectedPath = Dest, Description = Bidi.Para(Loc.T("اختر مجلد الحفظ", "Choose download folder")) }) if (f.ShowDialog(this) == DialogResult.OK) { Dest = f.SelectedPath; Sum(); }
+        };
+        EventHandler room = delegate { dirLbl.Width = Math.Max(S(120), S(W) - change.Width - S(8)); };   // the button ends where the list ends, whatever its font makes of it
+        change.SizeChanged += room; room(null, null);
+        where.Controls.Add(dirLbl); where.Controls.Add(change); t.Controls.Add(where);
+        space = new Label { AutoSize = false, Size = new Size(S(W), S(24)), ForeColor = Theme.Muted, Margin = P(0, 0, 0, 8), UseMnemonic = false }; t.Controls.Add(space);
+        var end = Row();
+        end.Controls.Add(new Label { Text = Loc.T("عند اكتمال كل التنزيلات", "When all downloads are done"), AutoSize = true, Margin = P(0, 8, 0, 0) });
+        var after = new Picker { Items = WhenDone.Names, Width = S(190), Height = S(34), SelectedIndex = After, Margin = P(10, 0, 0, 0), AccessibleName = Loc.T("عند اكتمال كل التنزيلات", "When all downloads are done") };
+        after.SelectedIndexChanged += delegate { After = Math.Max(0, after.SelectedIndex); };
+        end.Controls.Add(after); end.Margin = P(0, 0, 0, 14); t.Controls.Add(end);
+        var buttons = Row();
+        Go = new Pill("") { Fill = Theme.Accent, Ink = Theme.OnAccent, Margin = P(0, 0, 8, 0), MinimumSize = new Size(0, S(38)) };
+        var no = new Pill(Loc.T("إلغاء", "Cancel")) { Fill = Theme.Card, Margin = P(0, 0, 0, 0), MinimumSize = new Size(0, S(38)) };
+        Go.Click += delegate { Read(); if (Go.Enabled) { DialogResult = DialogResult.OK; Close(); } };
+        no.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+        buttons.Controls.Add(Go); buttons.Controls.Add(no); t.Controls.Add(buttons);
+        Controls.Add(t);
+        typed.Tick += delegate { typed.Stop(); Read(); };
+        box.TextChanged += delegate
+        {
+            var bars = box.Lines.Length > 5 ? ScrollBars.Vertical : ScrollBars.None;   // no empty bar beside two links
+            if (box.ScrollBars != bars) { int at = box.SelectionStart; box.ScrollBars = bars; box.SelectionStart = at; }
+            typed.Stop(); typed.Start();
+        };
+        DragEventHandler over = delegate (object s, DragEventArgs e) { e.Effect = e.Data.GetDataPresent(DataFormats.UnicodeText) ? DragDropEffects.Copy : DragDropEffects.None; };
+        DragEventHandler drop = delegate (object s, DragEventArgs e) { Add(Util.CleanUrls(e.Data.GetData(DataFormats.UnicodeText) as string)); };
+        box.AllowDrop = true; foreach (Control c in new Control[] { this, box }) { c.DragEnter += over; c.DragDrop += drop; }
+        KeyPreview = true; KeyDown += delegate (object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } else if (e.KeyCode == Keys.Enter && e.Control) { e.SuppressKeyPress = true; Read(); if (Go.Enabled) { DialogResult = DialogResult.OK; Close(); } } };
+        Shown += delegate { box.Focus(); box.SelectionStart = box.TextLength; };
+        FormClosed += delegate { gone = true; typed.Dispose(); };
+        Add(links); typed.Stop(); Read();
+    }
+    int S(int v) { return (int)Math.Round(v * k); }
+    Padding P(int a, int b, int c, int d) { return new Padding(S(a), S(b), S(c), S(d)); }
+    static FlowLayoutPanel Row() { return new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) }; }
+    void UI(Action a) { if (ui == null) return; ui.Post(delegate { if (!gone && !IsDisposed) a(); }, null); }
+
+    public void Add(string urls)
+    {
+        if (string.IsNullOrEmpty(urls)) return;
+        string now = box.Text.TrimEnd(); 
+        box.Text = (now.Length > 0 ? now + "\r\n" : "") + urls.Replace(" ", "\r\n") + "\r\n";
+    }
+
+    // The text box -> the list: a link that is already there keeps what is known of it; the new ones are looked at.
+    internal void Read()
+    {
+        var had = new Dictionary<string, BigItem>(); foreach (var i in Items) had[i.Link] = i;
+        var now = new List<BigItem>(); var fresh = new List<BigItem>();
+        foreach (string u in Util.CleanUrls(box.Text).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (now.Count >= Most) break;
+            BigItem it;
+            if (!had.TryGetValue(u, out it)) { it = new BigItem { Link = u, Url = BigFiles.Direct(u) }; fresh.Add(it); }
+            now.Add(it);
+        }
+        bool same = now.Count == Items.Count && fresh.Count == 0;
+        Items.Clear(); Items.AddRange(now);
+        if (!same) Fill();
+        if (!Offline) foreach (var it in fresh) { var one = it; System.Threading.ThreadPool.QueueUserWorkItem(delegate { Check(one); }); }
+        Sum();
+    }
+    void Check(BigItem it)
+    {
+        lines.WaitOne();
+        try { if (!gone) BigFiles.Look(it); } finally { lines.Release(); }
+        UI(delegate { foreach (Control c in list.Controls) if (((BigRow)c).Item == it) c.Invalidate(); Sum(); });
+    }
+    void Fill()
+    {
+        list.SuspendLayout();
+        while (list.Controls.Count > 0) list.Controls[0].Dispose();
+        for (int i = Items.Count - 1; i >= 0; i--)
+        {
+            var row = new BigRow(Items[i], k); var it = Items[i];
+            row.AccessibleName = row.Title;
+            row.Removed += delegate { UI(delegate { Items.Remove(it); Rewrite(); }); };
+            list.Controls.Add(row);
+        }
+        int h = Math.Min(Items.Count, Rows) * S(50);
+        list.Visible = h > 0; list.Height = h; list.Margin = P(0, 0, 0, h > 0 ? 6 : 0);
+        list.ResumeLayout(true);
+    }
+    void Rewrite()
+    {
+        var sb = new StringBuilder(); foreach (var i in Items) sb.Append(i.Link).Append("\r\n");
+        box.Text = sb.ToString(); typed.Stop(); Fill(); Sum();
+    }
+
+    static string Count(int n)
+    {
+        if (!Loc.Rtl) return n == 1 ? "Download 1 file" : "Download " + n + " files";
+        return n == 1 ? "تنزيل ملف واحد" : n == 2 ? "تنزيل ملفين" : "تنزيل " + Loc.Files(n);
+    }
+    // The totals: the button says what it will do, the line above it whether the disk has the room.
+    internal void Sum()
+    {
+        int n = 0; long need = 0; bool part = false;
+        foreach (var i in Items) { if (i.Takes) n++; if (i.State == BigItem.Good && i.Length > 0) need += i.Length; if (i.State == BigItem.Good && BigFiles.Part(i.Url) != null) part = true; }
+        long free = -1; string format = null, root = BigFiles.Root(Dest);
+        try { if (root != null && !root.StartsWith("\\\\")) { var d = new DriveInfo(root); free = d.AvailableFreeSpace; format = d.DriveFormat; } } catch { }
+        if (Offline) { free = 212L << 30; format = "NTFS"; }
+        string bad = BigFiles.Trouble(Items, free, Offline ? 0 : BigFiles.Waiting(root), format);
+        dirLbl.Text = Loc.T("الحفظ في: ", "Save to: ") + Bidi.Ltr(Dest);
+        space.Text = bad ?? (free >= 0 ? Loc.T("المساحة المتاحة: ", "Free space: ") + Units.Piece(Units.Size(free)) : "");
+        space.ForeColor = bad != null ? Theme.Bad : Theme.Muted;
+        int lines2 = TextRenderer.MeasureText(space.Text.Length > 0 ? space.Text : "x", Font, new Size(S(W) - 6, 0), TextFormatFlags.WordBreak).Height;
+        space.Height = Math.Max(S(24), lines2 + S(2));
+        Go.Text = n == 0 ? Loc.T("تنزيل", "Download") : Count(n) + (need > 0 ? "  ·  " + Units.Piece(Units.Size(need)) : "");
+        Go.Enabled = n > 0 && bad == null;
+        bool offer = part && !finding && !partsDone;   // (Visible itself reads false until the window is shown)
+        if (offer) MoreParts.Text = Loc.T("هذا جزء من أرشيف مقسّم: أضف بقية الأجزاء", "This is one part of a split archive: add the other parts");
+        MoreParts.Visible = offer || finding;
+    }
+
+    // From a split archive's link to all of its parts: 1, 2, 3… until the server has no more.
+    bool partsDone;
+    void FindParts()
+    {
+        if (finding) return;
+        var sets = new List<string[]>(); var have = new HashSet<string>();
+        foreach (var i in Items)
+        {
+            have.Add(i.Url);
+            var p = i.State == BigItem.Good ? BigFiles.Part(i.Url) : null;
+            if (p != null && !sets.Exists(delegate (string[] q) { return q[0] == p[0] && q[2] == p[2]; })) sets.Add(p);
+        }
+        finding = true; MoreParts.Text = Loc.T("جارٍ البحث عن بقية الأجزاء…", "Looking for the other parts…");
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            var found = PartsOf(sets, have, delegate { return gone; });
+            UI(delegate
+            {
+                finding = false; partsDone = true;
+                foreach (var f in found) if (Items.Count < Most && !Items.Exists(delegate (BigItem i) { return i.Url == f.Url; })) Items.Add(f);
+                Items.Sort(delegate (BigItem a, BigItem b)
+                {
+                    var x = BigFiles.Part(a.Url); var y = BigFiles.Part(b.Url);
+                    if (x == null || y == null || x[0] != y[0] || x[2] != y[2]) return string.CompareOrdinal(a.Url, b.Url);
+                    return int.Parse(x[1], CultureInfo.InvariantCulture).CompareTo(int.Parse(y[1], CultureInfo.InvariantCulture));
+                });
+                Rewrite();
+            });
+        });
+    }
+    internal static List<BigItem> PartsOf(List<string[]> sets, HashSet<string> have, Func<bool> stop)
+    {
+        var found = new List<BigItem>();
+        foreach (var p in sets)
+        {
+            int first = p[0].EndsWith(".part", StringComparison.OrdinalIgnoreCase) || p[1].Length < 3 ? 1 : BigFiles.PartAt(p, 0) == p[0] + p[1] + p[2] ? 0 : 1;
+            for (int n = first; n < 1000 && found.Count < Most && !stop(); n++)
+            {
+                string u = BigFiles.PartAt(p, n);
+                if (have.Contains(u)) continue;
+                var it = BigFiles.Look(u);
+                if (it.State != BigItem.Good) break;
+                found.Add(it);
+            }
+        }
+        return found;
+    }
+
+    internal void Sample(bool full)   // (tests, pictures)
+    {
+        Items.Clear();
+        Items.Add(new BigItem { Link = "https://example.com/a", Url = "https://example.com/backup-2026.part1.rar", Name = "backup-2026.part1.rar", Length = 4L << 30, Resumes = true, State = BigItem.Good });
+        Items.Add(new BigItem { Link = "https://example.com/b", Url = "https://example.com/ubuntu.iso", Name = "ubuntu-26.04-desktop-amd64.iso", Length = 6300L << 20, Resumes = true, State = BigItem.Good });
+        if (full)
+        {
+            Items.Add(new BigItem { Link = "https://example.com/c", Url = "https://drive.usercontent.google.com/x", Name = "", State = BigItem.Page });
+            Items.Add(new BigItem { Link = "https://example.com/d", Url = "https://example.com/d", Name = "صور العائلة.zip", Length = 900L << 20, State = BigItem.Good });
+            Items.Add(new BigItem { Link = "https://example.com/e", Url = "https://example.com/e.zip", State = BigItem.Bad });
+        }
+        Rewrite();
+    }
+}
+
 // The main window's side of ordinary files: which links go to the file list, the "Download file" tile, the files panel,
 // one setting, starting and closing, and the browser's progress card for a file sent from the page.
 partial class MainForm
@@ -19267,6 +19849,46 @@ partial class MainForm
     public static string StartUa;     // ...and the browser's own User-Agent (null: not sent)
     public static long StartStamp;    // ...and its own stamp from the extension (0: an older extension; M-1)
     FilesPanel filesPanel;
+    Tile bigBtn;
+    void OpenBig()
+    {
+        string links = Util.CleanUrls(urlBox.Text);
+        if (links.Length == 0)
+        {   // the clipboard only when it holds links to files: another link may do something when it is asked for
+            var l = new List<string>(); foreach (string u in Util.ClipboardUrls().Split(' ')) if (u.Length > 0 && (FileKind.ByExtension(u) || BigFiles.Direct(u) != u)) l.Add(u);
+            links = string.Join(" ", l.ToArray());
+        }
+        if (Util.Dry) { Util.Launched.Add("dialog: large files"); return; }
+        string dest = dirBox.Text; { string v; if (Util.LoadSettings().TryGetValue("big_dir", out v) && Directory.Exists(v)) dest = v; }
+        using (var d = new BigDialog(links, dest))
+        {
+            bool was = messageOpen; messageOpen = true;
+            try { if (d.ShowDialog(this) != DialogResult.OK) return; } finally { messageOpen = was; }
+            Util.Set("big_dir", d.Dest);
+            try { Directory.CreateDirectory(d.Dest); }
+            catch (Exception e) { SetStatus(Loc.T("لا يمكن استخدام مجلد الحفظ: ", "Can't use the download folder: ") + Util.Human(e), Theme.Bad); return; }
+            WhenDone.What = d.After;
+            int n = 0;
+            foreach (var it in d.Items) if (it.Takes) { FileDownloads.Add(it.Url, null, null, null, d.Dest); Log("=== File: " + it.Url + " ==="); n++; }
+            settingUrl = true; urlBox.Text = ""; settingUrl = false; UpdateListButton(); FileLinkTyped();
+            if (filesPanel != null) filesPanel.Sync();
+            if (idleExit != null) idleExit.Stop();
+            SetStatus(Loc.T("أُضيف إلى التنزيلات: ", "Added to the downloads: ") + Loc.Files(n) + ".", Theme.Text);
+        }
+    }
+    // the last download has ended (saved or failed) and nothing waits, runs or is paused: what the user chose in "+"
+    void AfterAll()
+    {
+        int what = WhenDone.What;
+        if (what == WhenDone.Nothing || messageOpen || Busy || queue.Count > 0) return;
+        foreach (var j in FileDownloads.Snapshot()) if (j.State == FileJob.Queued || j.State == FileJob.Running || j.State == FileJob.Paused) return;
+        WhenDone.What = WhenDone.Nothing;
+        if (filesPanel != null) filesPanel.Sync();
+        if (Util.Dry || TestRun.On) { WhenDone.Do(what); return; }
+        messageOpen = true; bool go;
+        try { using (var d = new WhenDoneDialog(what)) go = d.ShowDialog() == DialogResult.OK; } finally { messageOpen = false; }
+        if (go) { SaveSettings(); FileDownloads.Save(); WhenDone.Do(what); }
+    }
     bool fileSkipProbe;               // the server said "a page": the next StartDownload goes to the engines
     FileJob cardJob;                  // the file the page card follows (sent from the page), while no video runs
     int cardLate; DateTime cardNext, cardFrom;   // the failed tries to write its last state, when the next is due, and since when
@@ -19316,7 +19938,7 @@ partial class MainForm
         if (StartFiles == null && StartInFile == null) FileDownloads.Pump();
         fileTimer = new Timer { Interval = 300 };
         FileDownloads.HandoffHold = HoldsHandoff;
-        fileTimer.Tick += delegate { FileDownloads.SetMediaBusy(MediaRuns && runMode != "compress"); FileDownloads.TakeOver(); LateProgress(); FileCard(); QueueCard(); if (!linkInHand) RunNextInQueue(); EndHandoffAsks(DateTime.UtcNow); FileDownloads.WriteHandoffs(); LeaveIfIdle(); };
+        fileTimer.Tick += delegate { FileDownloads.SetMediaBusy(MediaRuns && runMode != "compress"); FileDownloads.TakeOver(); LateProgress(); FileCard(); QueueCard(); if (!linkInHand) RunNextInQueue(); EndHandoffAsks(DateTime.UtcNow); FileDownloads.WriteHandoffs(); WhenDone.KeepAwake(FileDownloads.ActiveCount > 0 || MediaRuns); LeaveIfIdle(); };
         fileTimer.Start();
     }
 
@@ -19345,7 +19967,7 @@ partial class MainForm
         if (j.Stamp > 0) FileDownloads.WriteHandoffs();
         if (TrayLogic.Balloon(closedToTray, hiddenMode, Keep, card) && tray != null)   // [tray]
             try { tray.ShowBalloonTip(6000, "HookNexa", Bidi.Para((ok ? Loc.T("تمّ: ", "Done: ") : Loc.T("تعذّر: ", "Failed: ")) + Bidi.Auto(nm)), ok ? ToolTipIcon.Info : ToolTipIcon.Warning); } catch { }
-        if (FileDownloads.ActiveCount == 0) ExitWhenIdle(30000);
+        if (FileDownloads.ActiveCount == 0) { UI(AfterAll); ExitWhenIdle(30000); }
     }
 
     // ---- the big tile: a link that is an ordinary file gets one "Download file" tile instead of Video + Audio.
@@ -19418,7 +20040,8 @@ partial class MainForm
         if (urls.IndexOf(' ') >= 0 || urls.Contains("#hooknexa-item=") || Lists.AnyWhole(urls)) return false;
         string url = urls;
         if (url == fileLink || FileKind.ByExtension(url)) { jobAsked = asked; StartFile(url, referer); return true; }
-        if (LooksDirect(url) || FileKind.KnownSite(url)) return false;   // media files and the big sites: as before
+        string own = BigFiles.Direct(url);   // a share page of Google Drive or Dropbox: the file behind it
+        if (own == url && (LooksDirect(url) || FileKind.KnownSite(url))) return false;   // media files and the big sites: as before
         // anything else: one small question to the server (its type and Content-Disposition), then the right path
         fetching = true; fetchTool = true; cancelRequested = false;
         SetBusy(true);
@@ -19426,14 +20049,14 @@ partial class MainForm
         string rf = referer, ck = CookiesOfLink(url);   // only the cookies that came with this very link (none for a pasted one)
         System.Threading.ThreadPool.QueueUserWorkItem(delegate
         {
-            var p = FileKind.Ask(url, rf, ck);
+            var p = FileKind.Ask(own, rf, ck);
             UI(delegate
             {
                 fetching = false; fetchTool = false; jobAsked = asked;
                 SetBusy(false);
                 if (cancelRequested) { cancelRequested = false; SetStatus(Loc.T("تمّ الإلغاء.", "Cancelled."), Theme.Muted); if (jobFromBrowser) TellCard("cancelled"); jobAsked = 0; if (queue.Count > 0) UI(RunNextInQueue); return; }
                 Log("link check: " + (p.Kind == FileKind.File ? "a file" : p.Kind == FileKind.Media ? "a media file" : p.Kind == FileKind.Page ? "a page" : "no answer"));
-                if (p.Kind == FileKind.File) { if (Util.CleanUrls(urlBox.Text) == url) SetFileTile(url, p.Name, p.Length); StartFile(url, rf); return; }
+                if (p.Kind == FileKind.File) { if (Util.CleanUrls(urlBox.Text) == url) SetFileTile(url, p.Name, p.Length); StartFile(own, rf); return; }
                 fileSkipProbe = true;
                 StartDownload(audio, kind);
             });
@@ -20697,6 +21320,29 @@ static class FileSelfTest
         try { Directory.Delete(d, true); } catch { }
         Check("files: archives, installers, discs, documents are files by their link", FileKind.ByExtension("https://a.com/x/setup.EXE") && FileKind.ByExtension("https://a.com/ubuntu.iso?mirror=1")
               && FileKind.ByExtension("https://a.com/a.7z") && FileKind.ByExtension("https://a.com/b.pdf") && !FileKind.ByExtension("https://a.com/watch?v=1") && !FileKind.ByExtension("https://a.com/v.mp4"));
+        Check("large files: a public share link becomes the file's own address, any other link stays",
+              BigFiles.Direct("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing") == "https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOp&export=download&confirm=t"
+              && BigFiles.Direct("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view?usp=sharing&resourcekey=0-x_Y") == "https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOp&export=download&confirm=t&resourcekey=0-x_Y"
+              && BigFiles.Direct("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOp").Contains("id=1AbCdEfGhIjKlMnOp&")
+              && BigFiles.Direct("https://www.dropbox.com/scl/fi/abc/big.zip?rlkey=k1&st=x&dl=0") == "https://www.dropbox.com/scl/fi/abc/big.zip?rlkey=k1&st=x&dl=1"
+              && BigFiles.Direct("https://www.dropbox.com/s/abc/big.zip") == "https://www.dropbox.com/s/abc/big.zip?dl=1"
+              && BigFiles.Direct("https://github.com/a/b/blob/main/x.zip") == "https://github.com/a/b/raw/main/x.zip"
+              && BigFiles.Direct("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp") == "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOp"
+              && BigFiles.Direct("https://example.com/file/d/1AbCdEfGhIjKlMnOp/view") == "https://example.com/file/d/1AbCdEfGhIjKlMnOp/view" && BigFiles.Direct("not a link") == "not a link");
+        {
+            Func<string, int, string> at = delegate (string u, int n) { var q = BigFiles.Part(u); return q == null ? null : BigFiles.PartAt(q, n); };
+            Check("large files: the parts of a split archive follow each other, other names are not parts",
+                  at("https://x.com/a/film.part1.rar", 12) == "https://x.com/a/film.part12.rar" && at("https://x.com/a/film.part03.rar?k=1", 4) == "https://x.com/a/film.part04.rar?k=1"
+                  && at("https://x.com/a/b.7z.001", 10) == "https://x.com/a/b.7z.010" && at("https://x.com/a/b.z01", 2) == "https://x.com/a/b.z02"
+                  && BigFiles.Part("https://x.com/a/setup-1.2.3.zip") == null && BigFiles.Part("https://x.com/ubuntu-26.04.iso") == null && BigFiles.Part("https://x.com/a.part1") == null
+                  && BigFiles.Part("https://x.com/v1.0/file.bin") == null && BigFiles.Part("https://x.com/photo.001") == null);
+            var big = new List<BigItem> { new BigItem { State = BigItem.Good, Length = 5L << 30 }, new BigItem { State = BigItem.Page, Length = 900L << 30 } };
+            Check("large files: the disk is asked first (room, what still downloads, FAT32's 4 GB)",
+                  BigFiles.Trouble(big, 6L << 30, 0, "NTFS") == null && BigFiles.Trouble(big, 6L << 30, 2L << 30, "NTFS") != null && BigFiles.Trouble(big, 4L << 30, 0, "NTFS") != null
+                  && BigFiles.Trouble(big, 600L << 30, 0, "FAT32") != null && BigFiles.Trouble(big, 600L << 30, 0, "exFAT") == null && BigFiles.Trouble(big, -1, 0, null) == null);
+            int n0 = Util.Launched.Count; WhenDone.Do(WhenDone.ShutDown); WhenDone.Do(WhenDone.Sleep);
+            Check("large files: a test never shuts the PC down", TestRun.On && Util.Launched.Count == n0 + 2);
+        }
         Check("files: server type decides (page / media / file / attachment)", FileKind.ByHeaders("text/html; charset=utf-8", null) == FileKind.Page && FileKind.ByHeaders("video/mp4", null) == FileKind.Media
               && FileKind.ByHeaders("application/octet-stream", null) == FileKind.File && FileKind.ByHeaders("text/html", "attachment; filename=x.html") == FileKind.File
               && FileKind.ByHeaders("application/vnd.apple.mpegurl", null) == FileKind.Page);
