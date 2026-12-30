@@ -10,5 +10,5 @@ numpy
 pikepdf
 reportlab
 # tests/hostile_site_test.py and tests/engine_options_test.py: the releases HookNexa pins for Windows
-gallery-dl==1.32.22
+gallery-dl==1.32.23
 deno==2.9.10
